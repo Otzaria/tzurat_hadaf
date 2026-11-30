@@ -73,6 +73,19 @@ void main() {
     expect(p.elements, isEmpty);
   });
 
+  test('a non-integer version or a non-positive page size is refused', () {
+    expect(() => DafPage.fromJson(_minimal()..['v'] = 1.0), throwsA(isA<DafVersionException>()));
+    expect(() => DafPage.fromJson(_minimal()..['w'] = 0), throwsA(isA<DafFormatException>()));
+    expect(() => DafPage.fromJson(_minimal()..['h'] = -5), throwsA(isA<DafFormatException>()));
+  });
+
+  test('a truncated font file gives a FormatException', () {
+    // OpenType header claiming 50 tables in 16 bytes
+    final b = Uint8List(16)..buffer.asByteData().setUint32(0, 0x00010000);
+    b.buffer.asByteData().setUint16(4, 50);
+    expect(() => DafFontMetrics.fromFontData(b), throwsFormatException);
+  });
+
   test('the opening page has a framed header', () {
     final p = fixture('ברכות__ב-א');
     final h = p.elements.where((e) => e.isHeader).toList();

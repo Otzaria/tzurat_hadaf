@@ -3,11 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
-/// The vertical metrics of a font, in em, that place the text in a CSS
-/// `line-height: 1` box (the layout's baselines, see [DafFonts]).
+/// The vertical metrics of a font, in em, that place the text in a line
+/// box one em high (the layout's baselines, see [DafFonts]).
 ///
 /// Use [DafFontMetrics.fromFontData] with the font file the host registers (the
-/// reference route), or [DafFontMetrics.probe] with a family already registered with
+/// exact route), or [DafFontMetrics.probe] with a family already registered with
 /// the engine, then [DafFonts.withMetrics].
 @immutable
 class DafFontMetrics {
@@ -19,8 +19,8 @@ class DafFontMetrics {
   /// Descent below the baseline, in em (positive).
   final double descent;
 
-  /// The baseline from the top of a `line-height: 1` box, in em of the font size,
-  /// for a font with `size-adjust` [sizeAdjust]: the CSS line box rule
+  /// The baseline from the top of a line box one em high, in em of the font size,
+  /// for a font with `size-adjust` [sizeAdjust]: the line box rule
   /// `(1 - (A + D)) / 2 + A`, with the metrics scaled by the size adjustment.
   double baseline({double sizeAdjust = 1}) {
     final a = ascent * sizeAdjust, d = descent * sizeAdjust;
@@ -32,6 +32,15 @@ class DafFontMetrics {
   /// USE_TYPO_METRICS (fsSelection bit 7), otherwise hhea, and the OS/2 win metrics if
   /// hhea has none. Throws [FormatException] for data that is not a font.
   factory DafFontMetrics.fromFontData(Uint8List bytes) {
+    try {
+      return _parse(bytes);
+    } on RangeError {
+      // a table offset or count pointing past the end of the data
+      throw const FormatException('truncated or malformed font file');
+    }
+  }
+
+  static DafFontMetrics _parse(Uint8List bytes) {
     final b = ByteData.sublistView(bytes);
     if (b.lengthInBytes < 12) throw const FormatException('not a font file');
     var base = 0;

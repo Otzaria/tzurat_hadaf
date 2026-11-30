@@ -144,7 +144,7 @@ class DafPageCache extends ChangeNotifier {
   /// Changing the style (colors, fonts) rebuilds every cached page. Until a page's
   /// new version is ready, [peek] keeps returning the old one.
   set style(DafStyle s) {
-    if (s == _style) return;
+    if (s == _style || _disposed) return;
     _style = s;
     _gen++;
     final unfinished = <_Entry>[];
@@ -295,13 +295,14 @@ class DafPageCache extends ChangeNotifier {
 
   Future<void> _run(int index, _Entry e) async {
     final style = _style;
+    DafPreparedPage? built;
     try {
       final page = await loader(index);
       if (!_alive(index, e)) return _drop(e);
       final lj = LayoutJob(page, style, layoutWidth);
       if (!await _slices(index, e, lj.decideSome)) return _drop(e);
       final pj = PrepareJob(lj.layout);
-      final prepared = pj.page;
+      final prepared = built = pj.page;
       if (!await _slices(index, e, pj.buildSome)) {
         prepared.dispose();
         return _drop(e);
@@ -321,12 +322,17 @@ class DafPageCache extends ChangeNotifier {
         await _slices(index, e, prepared.recordSome);
       }
     } catch (err, st) {
+      // A page that failed before it was handed out is disposed here; one already handed
+      // out (e.page) is disposed after the next frame if this removes its entry, or by
+      // whoever removed the entry before.
+      if (built != null && e.page == null) built.dispose();
       if (_alive(index, e)) {
         _entries.remove(index);
         final old = _stale.remove(index);
-        if (old != null) _disposePagesLater([old]);
+        final shown = e.page;
+        _disposePagesLater([?old, ?shown]);
         errors[index] = err;
-        notifyListeners();
+        if (!_disposed) notifyListeners();
       }
       if (!e.completer.isCompleted) e.completer.completeError(err, st);
     }

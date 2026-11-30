@@ -19,12 +19,12 @@ enum DafFontRole {
 /// Font family names and metrics. The package bundles no fonts: the host registers them
 /// (pubspec `fonts:` or `FontLoader`) and passes the family names here.
 ///
-/// The metric defaults belong to the fonts the format was measured with (OT Vilna,
+/// The metric defaults belong to the default fonts (OT Vilna,
 /// Romm Vilna Title, Mekorot Rashi). If you use other fonts or other versions of them,
 /// derive the baselines from the fonts you load with [withMetrics] and
 /// [DafFontMetrics.fromFontData] (or [DafFontMetrics.probe]), or pass them directly:
-/// the baseline is `(1 - (ascent + descent)) / 2 + ascent` in em, the CSS rule for a
-/// `line-height: 1` box (typo metrics when USE_TYPO_METRICS is set, else hhea).
+/// the baseline is `(1 - (ascent + descent)) / 2 + ascent` in em, the rule for a
+/// line box one em high (typo metrics when USE_TYPO_METRICS is set, else hhea).
 @immutable
 class DafFonts {
   const DafFonts({
@@ -52,10 +52,10 @@ class DafFonts {
   final double squareSizeAdjust;
 
   /// `size-adjust` of the Rashi and title fonts (1.0 in the format's pages; for a
-  /// host font whose letters run larger or smaller than the reference font's).
+  /// host font whose letters run larger or smaller than the default font's).
   final double rashiSizeAdjust, titleSizeAdjust;
 
-  /// Baselines from the top of a `line-height: 1` box, in em of the CSS font size
+  /// Baselines from the top of a line box one em high, in em of the font size
   /// (including the font's size adjustment).
   final double squareBaseline, rashiBaseline, titleBaseline;
 

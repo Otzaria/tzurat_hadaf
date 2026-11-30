@@ -241,7 +241,7 @@ CREATE UNIQUE INDEX page_ord ON page(tract, ord);
       'version': '1',
       'compression': 'zstd',
       'pages': '$total',
-      'source': 'test fixtures',
+      'release': 'test',
       'created': DateTime.now().toUtc().toIso8601String(),
       ...?metaOverride,
     };

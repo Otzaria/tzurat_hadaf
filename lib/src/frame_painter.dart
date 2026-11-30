@@ -4,7 +4,7 @@ import 'package:flutter/painting.dart';
 
 import 'engine.dart';
 
-/// The tractate-opening frame, a tiled border image (slice 30, round),
+/// The tractate-opening frame, drawn in tiles (corner size 30, whole tiles on the edges),
 /// drawn on a Canvas as a 9-slice with whole tiles on the edges.
 class FramePainter {
   const FramePainter(this.color);
@@ -27,7 +27,7 @@ class FramePainter {
 
   static Rect? _visible;
 
-  /// Draws the 90x90 SVG region [sx0,sy0,sx1,sy1] (svg units) into [dst].
+  /// Draws the region [sx0,sy0,sx1,sy1] of the 90x90 frame art into [dst].
   void _tile(Canvas c, Rect dst, double sx0, double sy0, double sx1, double sy1) {
     final v = _visible;
     if (v != null && !dst.overlaps(v)) return;
@@ -36,12 +36,15 @@ class FramePainter {
     c.translate(dst.left, dst.top);
     c.scale(dst.width / (sx1 - sx0), dst.height / (sy1 - sy0));
     c.translate(-sx0, -sy0);
-    _svg(c);
+    _art(c);
     c.restore();
   }
 
   void _paintFrame(Canvas c, Rect r, double bw) {
     const s = 30.0;
+    // a border thinner than a hundredth of a logical pixel is invisible; skipping it also
+    // keeps a malformed width from asking for millions of tiles
+    if (!(bw >= 0.01)) return;
     // corners
     _tile(c, Rect.fromLTWH(r.left, r.top, bw, bw), 0, 0, s, s);
     _tile(c, Rect.fromLTWH(r.right - bw, r.top, bw, bw), 90 - s, 0, 90, s);
@@ -69,7 +72,7 @@ class FramePainter {
     }
   }
 
-  void _svg(Canvas c) {
+  void _art(Canvas c) {
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..color = color;
@@ -89,7 +92,7 @@ class FramePainter {
           final u0 = 30 + 15.0 * k;
           final c1 = p(u0 + 3.75, cc - amp), e1 = p(u0 + 7.5, cc);
           path.quadraticBezierTo(c1.dx, c1.dy, e1.dx, e1.dy);
-          final c2 = p(u0 + 11.25, cc + amp), e2 = p(u0 + 15, cc); // T: reflected control
+          final c2 = p(u0 + 11.25, cc + amp), e2 = p(u0 + 15, cc); // smooth continuation
           path.quadraticBezierTo(c2.dx, c2.dy, e2.dx, e2.dy);
         }
         c.drawPath(path, stroke..strokeWidth = 2.2);

@@ -7,7 +7,7 @@ data a reader gets.
 
 - **The page layout is in the data.** Every line break, position and size is already fixed. A display program
   redoes only the decisions that depend on its own fonts: measure natural widths, apply the per-kind squeeze,
-  justify, decide loose margin lines, shrink headings. None of that is precomputed.
+  justify, decide loose margin lines, shrink headings. The data leaves those to the display program.
 - **Compact and fast.** One page is one JSON object compressed with zstd. Loading and decoding a page takes
   under 1 ms.
 
@@ -80,7 +80,7 @@ An element is one positioned line, heading or header of the page. Elements are i
 | `fs` | number | font size, % of page width |
 | `bw` | number | border width (frame of a tractate opening) |
 | `ta` | string | text alignment |
-| `jc` | string | content alignment (seen: `flex-start` on drop words) |
+| `jc` | string | content alignment (`flex-start` on drop words) |
 | `dw` | number | target width of the line, % of page width |
 | `df` | number | expected squeeze of the line |
 | `ink` | number | ink width hint |

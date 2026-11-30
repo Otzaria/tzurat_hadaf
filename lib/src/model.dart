@@ -140,15 +140,19 @@ class DafPage {
   /// Parses a page JSON object. Strict on `v`; unknown keys are ignored.
   factory DafPage.fromJson(Map<String, dynamic> j) {
     final v = j['v'];
-    if (v != kDafFormatVersion) throw DafVersionException(v);
+    if (v is! int || v != kDafFormatVersion) throw DafVersionException(v);
     final els = j['els'];
     if (els is! List) throw DafFormatException('page: "els" must be an array');
     final srcs = j['srcs'];
+    final w = _num(j, 'w', 'page'), h = _num(j, 'h', 'page');
+    if (!(w > 0) || !(h > 0) || !w.isFinite || !h.isFinite) {
+      throw DafFormatException('page: "w" and "h" must be positive');
+    }
     return DafPage(
       tract: _str(j, 'tract', 'page'),
       page: _str(j, 'page', 'page'),
-      width: _num(j, 'w', 'page'),
-      height: _num(j, 'h', 'page'),
+      width: w,
+      height: h,
       boldEm: _num(j, 'boldEm', 'page'),
       leadEm: _num(j, 'leadEm', 'page'),
       elements: [for (var i = 0; i < els.length; i++) _element(els[i], i)],

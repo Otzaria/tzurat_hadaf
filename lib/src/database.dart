@@ -35,7 +35,12 @@ class DafDatabase {
   /// `version` must be [kDafFormatVersion], `compression` must be `zstd`.
   /// Throws [DafVersionException] for an unknown version, [DafFormatException] otherwise.
   static DafDatabase open(String path, {DafDecompressor? decompressor}) {
-    final db = sq.sqlite3.open(path, mode: sq.OpenMode.readOnly);
+    final sq.Database db;
+    try {
+      db = sq.sqlite3.open(path, mode: sq.OpenMode.readOnly);
+    } on sq.SqliteException catch (e) {
+      throw DafFormatException('cannot open "$path" (${e.message})');
+    }
     try {
       final meta = <String, String>{};
       try {
@@ -50,8 +55,12 @@ class DafDatabase {
       }
       if (meta['version'] != '$kDafFormatVersion') throw DafVersionException(meta['version']);
       final comp = meta['compression'];
-      if (comp != null && comp != 'zstd') throw DafFormatException('unsupported compression "$comp"');
-      return DafDatabase._(db, Map.unmodifiable(meta), decompressor ?? _defaultDecompress);
+      if (comp != 'zstd') throw DafFormatException('unsupported or missing compression "$comp"');
+      try {
+        return DafDatabase._(db, Map.unmodifiable(meta), decompressor ?? _defaultDecompress);
+      } on sq.SqliteException catch (e) {
+        throw DafFormatException('not a tzurat-hadaf database (${e.message})');
+      }
     } catch (_) {
       db.close();
       rethrow;

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sq;
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
 import 'helpers.dart';
@@ -78,6 +79,21 @@ void main() {
     expect(() => DafDatabase.open(p1), throwsA(isA<DafFormatException>()));
     final p2 = '${dir.path}/gz.db';
     buildFixtureDb(p2, metaOverride: {'compression': 'gzip'}, stems: ['ברכות__ב-א']);
+    expect(() => DafDatabase.open(p2), throwsA(isA<DafFormatException>()));
+  });
+
+  test('a database without meta.compression, or without the page table, is refused', () {
+    final p1 = '${dir.path}/nocomp.db';
+    buildFixtureDb(p1, stems: ['ברכות__ב-א']);
+    final raw = sq.sqlite3.open(p1);
+    raw.execute("DELETE FROM meta WHERE key = 'compression'");
+    raw.close();
+    expect(() => DafDatabase.open(p1), throwsA(isA<DafFormatException>()));
+    final p2 = '${dir.path}/nopage.db';
+    buildFixtureDb(p2, stems: ['ברכות__ב-א']);
+    final raw2 = sq.sqlite3.open(p2);
+    raw2.execute('DROP TABLE page');
+    raw2.close();
     expect(() => DafDatabase.open(p2), throwsA(isA<DafFormatException>()));
   });
 

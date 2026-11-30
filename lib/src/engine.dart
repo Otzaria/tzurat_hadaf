@@ -12,26 +12,26 @@ const double _kMgGap = 1.0;
 
 /// A piece of inline content (one run) with its resolved style.
 class Piece {
-  Piece(this.text, this.role, this.weight, this.cssSize, this.fonts, {this.mark = false});
+  Piece(this.text, this.role, this.weight, this.emSize, this.fonts, {this.mark = false});
   final String text;
   final DafFontRole role;
   final FontWeight weight;
 
-  /// CSS font-size in px.
-  final double cssSize;
+  /// Font size in layout px.
+  final double emSize;
   final DafFonts fonts;
 
-  /// Superscript reference letter (`sup.mk`), laid out as a placeholder.
+  /// Raised reference letter (`mk`), laid out as a placeholder.
   final bool mark;
 
   String get family => fonts.family(role);
-  double get fontSize => cssSize * fonts.sizeAdjust(role);
+  double get fontSize => emSize * fonts.sizeAdjust(role);
 
-  /// vertical-align: .85em (own em).
-  double get raise => 0.85 * cssSize;
+  /// Raised by .85 em (own em).
+  double get raise => 0.85 * emSize;
 
-  /// margin-left: .08em.
-  double get gapLeft => 0.08 * cssSize;
+  /// Gap of .08 em on the left.
+  double get gapLeft => 0.08 * emSize;
 
   /// [spaceExtra] is the justification added to every space. Flutter's wordSpacing drops
   /// spaces next to a font change, so the extra goes on runs that hold only spaces, as
@@ -83,7 +83,7 @@ class Item {
   final DafElement el;
   final List<Piece> pieces;
   final DafFontRole baseRole;
-  final double baseSize; // CSS px
+  final double baseSize; // layout px
   final double anchorRight; // x of the box's right edge (scale origin)
   final double boxW; // box width before scaleX
   final double contentW; // laid out content width incl. word spacing
@@ -92,7 +92,7 @@ class Item {
   final double scaleX;
   final double baseline; // y of the alphabetic baseline
   final double top, height; // the element box, page px
-  final Rect? frame; // header: the border-image frame rect
+  final Rect? frame; // header: the frame rect
 
   /// x of the content's right edge, before scaling, relative to anchorRight (<= 0).
   double get contentRightOffset => switch (align) {
@@ -170,7 +170,7 @@ void clearMeasureCaches() {
   _spaceEm.clear();
 }
 
-/// Single-line paragraph for a mark (sup.mk), drawn at its placeholder box.
+/// Single-line paragraph for a mark (`mk`), drawn at its placeholder box.
 ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
   final b = ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: TextDirection.rtl))
     ..pushStyle(p.style(color: color).getTextStyle())
@@ -200,7 +200,7 @@ class Engine {
     return (DafFontRole.rashi, FontWeight.w400);
   }
 
-  List<Piece> pieces(DafElement el, double cssFs) {
+  List<Piece> pieces(DafElement el, double boxFs) {
     final (role0, w0) = baseFont(el);
     final k = el.kind;
     final special = el.has('special');
@@ -209,7 +209,7 @@ class Engine {
     for (final r in el.runs) {
       var role = role0;
       var w = w0;
-      var size = cssFs;
+      var size = boxFs;
       var mark = false;
       for (final f in r.flags) {
         switch (f) {
@@ -346,27 +346,27 @@ class Engine {
     final items = _items;
     final el = page.elements[index];
     if (el.runs.isEmpty) return;
-    final cssFs = (el.fontSize ?? 0) / 100 * pw;
+    final boxFs = (el.fontSize ?? 0) / 100 * pw;
     final (role, _) = baseFont(el);
     final top = (el.top ?? 0) / 100 * ph;
     final h = (el.height ?? 0) / 100 * ph;
     if (el.isLine) {
-      final ps = pieces(el, cssFs);
+      final ps = pieces(el, boxFs);
       final target = (el.dataW ?? 0) / 100 * pw;
       final right = pw - (el.right ?? 0) / 100 * pw;
       final spaces = countSpaces(ps);
       final nat = natural(ps);
       final dropword = el.has('dropword');
       final baseline = dropword
-          ? top + (h - cssFs) / 2 + fonts.baseline(role) * cssFs
-          : top + fonts.baseline(role) * cssFs;
+          ? top + (h - boxFs) / 2 + fonts.baseline(role) * boxFs
+          : top + fonts.baseline(role) * boxFs;
       Item mk({required double boxW, required double contentW, required Place align, double ws = 0, double sx = 1}) =>
           Item(
             index: index,
             el: el,
             pieces: ps,
             baseRole: role,
-            baseSize: cssFs,
+            baseSize: boxFs,
             anchorRight: right,
             boxW: boxW,
             contentW: contentW,
@@ -407,8 +407,8 @@ class Engine {
         }
         if (!handled && spaces > 0 && nat < target) {
           final sp = spaceEm(role);
-          if ((target - nat) / spaces > (_kMgGap - sp) * cssFs) {
-            final ws = (_kMgGap - sp) * cssFs;
+          if ((target - nat) / spaces > (_kMgGap - sp) * boxFs) {
+            final ws = (_kMgGap - sp) * boxFs;
             items.add(mk(boxW: target, contentW: nat + ws * spaces, align: Place.right, ws: ws));
             handled = true;
           }
@@ -427,7 +427,7 @@ class Engine {
       final ws = spaces > 0 ? (boxW - nat) / spaces : 0.0;
       items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f));
     } else if (el.isHead || el.isHeader) {
-      var fs = cssFs;
+      var fs = boxFs;
       var ps = pieces(el, fs);
       final nat0 = natural(ps);
       var nat = nat0;
@@ -439,9 +439,9 @@ class Engine {
         final pad = el.isHeader ? 0.2 : 0.0;
         for (var k = 0; k < 20 && nat + pad * fs > client + 1; k++) {
           fs *= 0.97;
-          nat = nat0 * fs / cssFs;
+          nat = nat0 * fs / boxFs;
         }
-        if (fs != cssFs) {
+        if (fs != boxFs) {
           ps = pieces(el, fs);
           nat = natural(ps);
         }

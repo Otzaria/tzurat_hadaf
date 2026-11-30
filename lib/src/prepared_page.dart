@@ -153,7 +153,7 @@ class DafPreparedPage {
         final p = markPieces[i];
         final mp = markParagraph(p, color: color);
         final b = boxes[i];
-        // glyph sits at the right of its box (margin-left is on its left); baseline raised .85em
+        // glyph sits at the right of its box (the gap is on its left); baseline raised .85em
         final boxBaseline = b.top + p.fontSize * 0.8;
         marks.add(_Mark(mp, b.right - mp.maxIntrinsicWidth, boxBaseline - p.raise - mp.alphabeticBaseline));
       }

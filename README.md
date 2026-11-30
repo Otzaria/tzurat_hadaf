@@ -2,7 +2,7 @@
 
 A Flutter package that displays a page of the Vilna Talmud ("tzurat hadaf") from the
 tzurat-hadaf page data format, version 1. It reads the page database, lays the page out
-exactly as the reference layout of the data, and paints it as vector text:
+exactly as the data lays it out, and paints it as vector text:
 sharp at any zoom, recolorable for dark mode, and with a hit-test API for future search
 highlighting and selection.
 
@@ -32,10 +32,10 @@ The package bundles **no fonts**; licensing them is the host's business. Registe
 | title (header, drop words, `cap`) | `RommTitle` | Romm Vilna Title |
 | fallback | `RommVilna`, `FrankRuhl` | Romm Vilna, Frank Ruhl Libre |
 
-`DafFonts` also carries the metrics the layout needs: the square font's CSS `size-adjust` (0.862)
-and the baseline of each font in a `line-height: 1` box (0.8017, 0.8175, 0.758333 em). The defaults
+`DafFonts` also carries the metrics the layout needs: the square font's size adjustment (`size-adjust`, 0.862)
+and the baseline of each font in a line box one em high (0.8017, 0.8175, 0.758333 em). The defaults
 belong to the fonts above. If the host ships another version of a font (or another font), derive the
-baselines from the fonts it actually loads, so the lines stay where the reference layout puts them:
+baselines from the fonts it actually loads, so the lines stay where the data places them:
 
 ```dart
 final bytes = await rootBundle.load('assets/fonts/OTVilna-Regular.otf');  // the same bytes you register
@@ -48,11 +48,11 @@ final style = DafStyle(fonts: fonts);
 ```
 
 `DafFontMetrics.fromFontData` reads the font tables by the usual rules (OS/2 typo metrics when the font sets
-USE_TYPO_METRICS, else hhea; win metrics if hhea is empty), and `baseline()` applies the CSS line box rule
+USE_TYPO_METRICS, else hhea; win metrics if hhea is empty), and `baseline()` applies the line box rule
 `(1 - (A + D)) / 2 + A` with the square font's size-adjust. For the fonts above it gives the
 defaults exactly (the 8 fixtures render pixel for pixel the same). `DafFonts.withProbedMetrics()` measures
 the registered families through the engine instead (a probe paragraph); it agrees for these fonts, but the
-font-file route is the one that matches the reference layout for fonts whose tables disagree (OT Vilna Regular's hhea
+font-file route is the exact one for fonts whose tables disagree (OT Vilna Regular's hhea
 descent is 0.40 em, its typo descent 0.25 em). `DafFonts.copyWith` sets single values.
 
 ```yaml
@@ -210,7 +210,7 @@ prepared.dispose();
 
 **Style** (`DafStyle`, `DafFonts`, `DafFontMetrics`): `paper` and `ink` colors, `DafStyle.dark` preset,
 fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust` and `titleSizeAdjust`
-(CSS `size-adjust` for those roles, default 1.0 like `squareSizeAdjust` = 0.862 for the square font);
+(`size-adjust` for those roles, default 1.0 like `squareSizeAdjust` = 0.862 for the square font);
 `DafFontMetrics.fromFontData`, `probe`, `baseline({sizeAdjust})` (see Fonts).
 
 **Hit testing** (page coordinates = logical px at `layoutWidth`)
@@ -301,8 +301,8 @@ build/raster/vsync statistics, flip-frame statistics matched by frame number, an
 ## Platforms
 
 - Windows, Linux, macOS, Android, iOS: everything. The example builds as an Android APK
-  (`flutter build apk --profile`; `kotlin.incremental=false` in `android/gradle.properties` because the
-  pub cache and the project sit on different drives here). The package adds `libsqlite3.so` (1.7 MB)
+  (`flutter build apk --profile`; `kotlin.incremental=false` in `android/gradle.properties` when the
+  pub cache and the project sit on different drives). The package adds `libsqlite3.so` (1.7 MB)
   and `libzstandard_android.so` (0.4–0.6 MB) per ABI and ~0.4 MB of Dart code: +8.0 MB for the fat
   profile APK (3 ABIs) against an empty Flutter app, ~2.6 MB per ABI.
 - Web: the package compiles (the example's `lib/web_smoke.dart` builds with `flutter build web`, also as
