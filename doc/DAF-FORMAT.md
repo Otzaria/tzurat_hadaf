@@ -38,7 +38,8 @@ These are the required `meta` keys:
 | `pages` | number of pages |
 | `created` | ISO date-time |
 
-Other `meta` keys may be present (for example `sources` or `zstd_level`); readers ignore keys they do not know.
+Other `meta` keys may be present (for example `release`, an opaque id of the data release, `sources` or
+`zstd_level`); readers ignore keys they do not know.
 
 Version 1 uses no zstd dictionary, so any zstd decoder on any platform can read the file.
 
