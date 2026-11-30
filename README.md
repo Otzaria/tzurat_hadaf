@@ -28,9 +28,14 @@ The package bundles **no fonts**; licensing them is the host's business. Registe
 | role | default family | fonts used in measurement |
 |---|---|---|
 | square (Gemara, headings; weights 400 and 700) | `OTVilna` | OT Vilna Regular / Bold |
-| Rashi script | `MekorotRashi` | Mekorot Rashi |
+| Rashi script (weights 400 and 700) | `MekorotRashi` | Mekorot SemiBold / Bold |
 | title (header, drop words, `cap`) | `RommTitle` | Romm Vilna Title |
 | fallback | `RommVilna`, `FrankRuhl` | Romm Vilna, Frank Ruhl Libre |
+
+The Rashi-script lines of the data are fitted to the letter widths of Mekorot SemiBold (the `df` squeeze of each
+line assumes its advances). Another Rashi font, or another weight, draws narrower or wider letters, and the
+difference goes into the gaps between the words. Mekorot SemiBold's baseline in a line box one em high is
+0.80017 em: register it with `withMetrics` (below) or `copyWith(rashiBaseline: 0.80017)`.
 
 `DafFonts` also carries the metrics the layout needs: the square font's size adjustment (`size-adjust`, 0.862)
 and the baseline of each font in a line box one em high (0.8017, 0.8175, 0.758333 em). The defaults
@@ -67,7 +72,11 @@ flutter:
     - family: RommTitle
       fonts: [{asset: assets/fonts/RommVilna-Title.otf}]
     - family: MekorotRashi
-      fonts: [{asset: assets/fonts/Mekorot-Rashi.ttf}]
+      fonts:
+        - asset: assets/fonts/Mekorot-SemiBold.ttf
+          weight: 400
+        - asset: assets/fonts/Mekorot-Bold.ttf
+          weight: 700
     - family: RommVilna
       fonts: [{asset: assets/fonts/RommVilna-Regular.ttf}]
     - family: FrankRuhl
