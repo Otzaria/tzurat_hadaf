@@ -1,0 +1,487 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+
+import 'engine.dart';
+import 'frame_painter.dart';
+import 'model.dart';
+import 'style.dart';
+
+/// The layout width the package lays pages out at by default (logical px). The page is
+/// drawn scaled from this width to whatever size the widget gets.
+const double kDafLayoutWidth = 1000;
+
+class _Mark {
+  _Mark(this.para, this.dx, this.dy);
+  final ui.Paragraph para;
+  final double dx, dy; // relative to the paragraph origin
+}
+
+/// A recorded picture of elements [start, end).
+class _Chunk {
+  _Chunk(this.picture, this.ink, this.start, this.end);
+  final ui.Picture picture;
+  final Rect ink;
+  final int start, end;
+}
+
+/// One run's span in the element text and in the paragraph text.
+class _Seg {
+  const _Seg(this.run, this.elStart, this.elLen, this.paraStart, this.paraLen, this.mark);
+  final int run;
+  final int elStart, elLen, paraStart, paraLen;
+  final bool mark;
+}
+
+class _Drawn {
+  _Drawn(this.item, this.para, this.offset, this.marks, this.segs, this.bounds, this.ink);
+  final Item item;
+  final ui.Paragraph para;
+  final Offset offset; // paragraph origin relative to (anchorRight, 0), before scaleX
+  final List<_Mark> marks;
+  final List<_Seg> segs;
+  final Rect bounds; // page coords, for hit tests
+  final Rect ink; // page coords, generous: everything this element may paint
+
+  double get anchorRight => item.anchorRight;
+  double get scaleX => item.scaleX;
+
+  Offset toPara(Offset p) => Offset((p.dx - anchorRight) / scaleX - offset.dx, p.dy - offset.dy);
+  Rect fromPara(Rect r) {
+    final x0 = anchorRight + (r.left + offset.dx) * scaleX;
+    final x1 = anchorRight + (r.right + offset.dx) * scaleX;
+    return Rect.fromLTRB(x0, r.top + offset.dy, x1, r.bottom + offset.dy);
+  }
+}
+
+/// The result of [DafPreparedPage.hitTest].
+class DafHit {
+  const DafHit({
+    required this.element,
+    required this.run,
+    required this.offset,
+    required this.runOffset,
+    required this.isMark,
+  });
+
+  /// Index of the element in [DafPage.elements].
+  final int element;
+
+  /// Index of the run in [DafElement.runs].
+  final int run;
+
+  /// UTF-16 offset of the character in [DafElement.text].
+  final int offset;
+
+  /// UTF-16 offset of the character in the run's text.
+  final int runOffset;
+
+  /// The run is a reference mark (`mk`); offsets point at the run's first character.
+  final bool isMark;
+
+  @override
+  String toString() => 'DafHit(element: $element, run: $run, offset: $offset, runOffset: $runOffset, mark: $isMark)';
+}
+
+/// A page laid out and turned into paragraphs, ready to paint.
+///
+/// Build it on the UI isolate (it uses dart:ui text layout), ideally outside the frame,
+/// e.g. through [DafPageCache]. Call [dispose] when it is no longer shown.
+///
+/// Page coordinates are logical px at [layoutWidth]: x in 0..layoutWidth,
+/// y in 0..layoutWidth * aspect.
+class DafPreparedPage {
+  DafPreparedPage._(this.page, this.style, this.layout);
+
+  /// Lays out [page] and builds its paragraphs, in one go.
+  factory DafPreparedPage.prepare(
+    DafPage page, {
+    DafStyle style = const DafStyle(),
+    double layoutWidth = kDafLayoutWidth,
+  }) {
+    return DafPreparedPage.fromLayout(DafLayout.decide(page, style: style, layoutWidth: layoutWidth));
+  }
+
+  /// Builds the paragraphs of a decided layout, with the layout's style.
+  factory DafPreparedPage.fromLayout(DafLayout layout) {
+    final job = PrepareJob(layout);
+    job.buildSome(null);
+    return job.page;
+  }
+
+  final DafPage page;
+  final DafStyle style;
+  final PageLayout layout;
+  final _drawn = <_Drawn>[];
+  int _paragraphs = 0;
+  late final FramePainter _frame = FramePainter(style.ink);
+  bool _disposed = false;
+
+  /// Microseconds spent building paragraphs.
+  int buildMicros = 0;
+
+  /// Microseconds spent in the layout decisions.
+  int get decideMicros => (layout.stats['decideUs'] ?? 0).toInt();
+
+  double get layoutWidth => layout.width;
+  Size get size => Size(layout.width, layout.height);
+  bool get isDisposed => _disposed;
+
+  /// Number of drawn elements (one line paragraph each).
+  int get paragraphCount => _drawn.length;
+
+  /// Number of `ui.Paragraph` objects held, including the raised reference marks.
+  int get heldParagraphCount => _paragraphs;
+
+  /// Rough memory held by this page, in bytes: [paragraphCount] times
+  /// [kDafBytesPerParagraph] (measured on Windows; about 6 MB for a typical page).
+  /// 0 once disposed.
+  int get estimatedBytes => _disposed ? 0 : _drawn.length * kDafBytesPerParagraph;
+
+  void _single(Item it) {
+    final color = style.ink;
+    final w = it.contentW + 2;
+    final para = buildLineParagraph(it.pieces, it.wordSpacing, width: w, color: color);
+    final dx = it.contentRightOffset - w;
+    final dy = it.baseline - para.alphabeticBaseline;
+
+    final marks = <_Mark>[];
+    final markPieces = it.pieces.where((p) => p.mark).toList();
+    if (markPieces.isNotEmpty) {
+      final boxes = para.getBoxesForPlaceholders();
+      for (var i = 0; i < markPieces.length && i < boxes.length; i++) {
+        final p = markPieces[i];
+        final mp = markParagraph(p, color: color);
+        final b = boxes[i];
+        // glyph sits at the right of its box (margin-left is on its left); baseline raised .85em
+        final boxBaseline = b.top + p.fontSize * 0.8;
+        marks.add(_Mark(mp, b.right - mp.maxIntrinsicWidth, boxBaseline - p.raise - mp.alphabeticBaseline));
+      }
+    }
+
+    final segs = <_Seg>[];
+    var el = 0, pa = 0;
+    for (var i = 0; i < it.pieces.length; i++) {
+      final p = it.pieces[i];
+      final pl = p.mark ? 1 : p.text.length;
+      segs.add(_Seg(i, el, p.text.length, pa, pl, p.mark));
+      el += p.text.length;
+      pa += pl;
+    }
+
+    final x0 = it.anchorRight - it.boxW * it.scaleX;
+    final yTop = it.height > 0 ? it.top : it.baseline - it.baseSize;
+    final yBot = it.height > 0 ? it.top + it.height : it.baseline + 0.3 * it.baseSize;
+    _paragraphs += 1 + marks.length;
+    final bounds = Rect.fromLTRB(x0, yTop, it.anchorRight, yBot);
+    // ink can leave the box: raised marks, cap and lead runs, descenders
+    final ink = bounds.inflate(1.5 * it.baseSize);
+    _drawn.add(_Drawn(it, para, Offset(dx, dy), marks, segs, bounds, ink));
+  }
+
+  void _drawElement(Canvas canvas, _Drawn d) {
+    canvas.save();
+    canvas.translate(d.anchorRight, 0);
+    if (d.scaleX != 1) canvas.scale(d.scaleX, 1);
+    canvas.drawParagraph(d.para, d.offset);
+    for (final m in d.marks) {
+      canvas.drawParagraph(m.para, d.offset + Offset(m.dx, m.dy));
+    }
+    canvas.restore();
+  }
+
+  // ---- recorded drawing: the page as a few pictures, recorded ahead of the frame ----
+
+  static const _chunkElements = 48;
+  final _chunks = <_Chunk>[];
+  bool _recorded = false;
+
+  /// Whether the drawing has been recorded ([recordSome] / [prepareDrawing]).
+  bool get isDrawingPrepared => _recorded;
+
+  /// Records the page's text ahead of time, as a few pictures in page coordinates,
+  /// so that painting the page in a frame only replays them. Recording text is
+  /// noticeably slower under Impeller than under Skia; [DafPageCache] does it in idle
+  /// time. Does nothing if already recorded.
+  void prepareDrawing() => recordSome(null);
+
+  /// Like [prepareDrawing] in slices: records until [budgetMicros] is spent (null: to
+  /// the end). Returns true when the whole page is recorded.
+  bool recordSome(int? budgetMicros) {
+    if (_recorded || _disposed) return true;
+    final sw = Stopwatch()..start();
+    var next = _chunks.isEmpty ? 0 : _chunks.last.end;
+    while (next < _drawn.length || (_chunks.isEmpty && next == 0)) {
+      final rec = ui.PictureRecorder();
+      final c = Canvas(rec);
+      Rect? ink;
+      final end = next + _chunkElements < _drawn.length ? next + _chunkElements : _drawn.length;
+      for (var i = next; i < end; i++) {
+        final d = _drawn[i];
+        _drawElement(c, d);
+        ink = ink == null ? d.ink : ink.expandToInclude(d.ink);
+      }
+      _chunks.add(_Chunk(rec.endRecording(), ink ?? Rect.zero, next, end));
+      next = end;
+      if (next >= _drawn.length) break;
+      if (budgetMicros != null && sw.elapsedMicroseconds >= budgetMicros) break;
+    }
+    recordMicros += sw.elapsedMicroseconds;
+    if (next >= _drawn.length) _recorded = true;
+    return _recorded;
+  }
+
+  /// Whether painting may replay the recorded drawing (true by default; for
+  /// measurements).
+  static bool replayRecordedDrawing = true;
+
+  /// Microseconds spent recording the drawing.
+  int recordMicros = 0;
+
+  /// Paints the page in page coordinates (no paper; see [paintPage]).
+  ///
+  /// With [visible] (page coordinates), elements that cannot paint inside it are
+  /// skipped. Replays the recorded drawing when there is one ([prepareDrawing]) and
+  /// most of the page is visible; otherwise draws the visible elements directly.
+  void paintContent(Canvas canvas, {Rect? visible}) {
+    if (_disposed) return;
+    final pageArea = layout.width * layout.height;
+    final useRecording =
+        replayRecordedDrawing &&
+        _recorded &&
+        (visible == null || _area(visible.intersect(Offset.zero & size)) > 0.25 * pageArea);
+    var n = 0;
+    // the header frame is always drawn directly: replayed from a picture, its clipped
+    // tiles anti-alias differently at some scales
+    _frame.paintFrames(canvas, layout, visible: visible);
+    if (useRecording) {
+      for (final ch in _chunks) {
+        if (visible != null && !ch.ink.overlaps(visible)) continue;
+        canvas.drawPicture(ch.picture);
+        n += ch.end - ch.start;
+      }
+    } else {
+      for (final d in _drawn) {
+        if (visible != null && !d.ink.overlaps(visible)) continue;
+        n++;
+        _drawElement(canvas, d);
+      }
+    }
+    lastPaintedCount = n;
+    lastPaintUsedRecording = useRecording;
+  }
+
+  static double _area(Rect r) => r.width <= 0 || r.height <= 0 ? 0 : r.width * r.height;
+
+  /// Number of elements the last [paintContent] drew (for tests and measurements).
+  int lastPaintedCount = 0;
+
+  /// Whether the last [paintContent] replayed the recorded drawing.
+  bool lastPaintUsedRecording = false;
+
+  /// Paints paper and content into [dst], scaled from page coordinates.
+  ///
+  /// With [visible] (in the coordinates of [dst]), only the elements that can paint
+  /// inside it are drawn, and the paper is drawn only there.
+  void paintPage(Canvas canvas, Rect dst, {Rect? visible}) {
+    canvas.drawRect(visible == null ? dst : dst.intersect(visible), Paint()..color = style.paper);
+    if (_disposed) return;
+    canvas.save();
+    canvas.translate(dst.left, dst.top);
+    final k = dst.width / layout.width;
+    if (k != 1) canvas.scale(k, k);
+    paintContent(
+      canvas,
+      visible: visible == null
+          ? null
+          : Rect.fromLTRB(
+              (visible.left - dst.left) / k,
+              (visible.top - dst.top) / k,
+              (visible.right - dst.left) / k,
+              (visible.bottom - dst.top) / k,
+            ),
+    );
+    canvas.restore();
+  }
+
+  /// Converts a point in a widget of [widgetSize] showing this page to page coordinates.
+  Offset toPage(Offset local, Size widgetSize) => local * (layout.width / widgetSize.width);
+
+  /// Converts a point in page coordinates to a widget of [widgetSize].
+  Offset fromPage(Offset page, Size widgetSize) => page * (widgetSize.width / layout.width);
+
+  _Drawn? _find(int element) {
+    for (final d in _drawn) {
+      if (d.item.index == element) return d;
+    }
+    return null;
+  }
+
+  /// The box of element [element] in page coordinates, or null if it is not drawn.
+  Rect? elementRect(int element) => _find(element)?.bounds;
+
+  /// The text of the drawn elements, one line each, in the page data's order (for
+  /// screen readers; see [DafPageView.semanticsIncludeText]). Empty once disposed.
+  String get semanticsText => _drawn.map((d) => d.item.el.text).join('\n');
+
+  /// Indices of the drawn elements, in page order.
+  Iterable<int> get drawnElements => _drawn.map((d) => d.item.index);
+
+  /// The element, run and character at [p] (page coordinates), or null if no element
+  /// box contains the point.
+  DafHit? hitTest(Offset p) {
+    if (_disposed) return null;
+    _Drawn? best;
+    var bestDist = double.infinity;
+    for (final d in _drawn) {
+      if (!d.bounds.contains(p)) continue;
+      final dist = (d.bounds.center.dy - p.dy).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = d;
+      }
+    }
+    if (best == null) return null;
+    final d = best;
+    final lp = d.toPara(p);
+
+    // a raised mark is drawn outside its placeholder: test its own box first
+    var mi = 0;
+    for (final s in d.segs) {
+      if (!s.mark) continue;
+      if (mi < d.marks.length) {
+        final m = d.marks[mi];
+        final r = Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height);
+        if (r.contains(lp)) {
+          return DafHit(element: d.item.index, run: s.run, offset: s.elStart, runOffset: 0, isMark: true);
+        }
+      }
+      mi++;
+    }
+
+    if (d.segs.isEmpty) return null;
+    final g = d.para.getClosestGlyphInfoForOffset(lp);
+    final po = g?.graphemeClusterCodeUnitRange.start ?? 0;
+    for (final s in d.segs) {
+      if (po >= s.paraStart && po < s.paraStart + s.paraLen) {
+        final ro = s.mark ? 0 : po - s.paraStart;
+        return DafHit(element: d.item.index, run: s.run, offset: s.elStart + ro, runOffset: ro, isMark: s.mark);
+      }
+    }
+    final last = d.segs.last;
+    return DafHit(
+      element: d.item.index,
+      run: last.run,
+      offset: last.elStart + (last.elLen > 0 ? last.elLen - 1 : 0),
+      runOffset: last.elLen > 0 ? last.elLen - 1 : 0,
+      isMark: last.mark,
+    );
+  }
+
+  /// Boxes (page coordinates) covering the characters [start, end) of element
+  /// [element]'s text ([DafElement.text], UTF-16 offsets). Empty if the element is not
+  /// drawn or the range is empty.
+  List<Rect> boxesForRange(int element, int start, int end) {
+    if (_disposed || end <= start) return const [];
+    final d = _find(element);
+    if (d == null) return const [];
+    final out = <Rect>[];
+    var mi = 0;
+    for (final s in d.segs) {
+      final a = start < s.elStart ? s.elStart : start;
+      final b = end > s.elStart + s.elLen ? s.elStart + s.elLen : end;
+      if (s.mark) {
+        if (a < b && mi < d.marks.length) {
+          final m = d.marks[mi];
+          out.add(d.fromPara(Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height)));
+        }
+        mi++;
+        continue;
+      }
+      if (a >= b) continue;
+      final pa = s.paraStart + (a - s.elStart);
+      final pb = s.paraStart + (b - s.elStart);
+      for (final tb in d.para.getBoxesForRange(pa, pb)) {
+        out.add(d.fromPara(tb.toRect()));
+      }
+    }
+    return out;
+  }
+
+  /// Frees the paragraphs. Painting a disposed page draws only the paper.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _paragraphs = 0;
+    for (final ch in _chunks) {
+      ch.picture.dispose();
+    }
+    _chunks.clear();
+    _recorded = false;
+    for (final d in _drawn) {
+      d.para.dispose();
+      for (final m in d.marks) {
+        m.para.dispose();
+      }
+    }
+    _drawn.clear();
+  }
+}
+
+/// Memory retained per drawn line of a prepared page, in bytes, as measured on Windows:
+/// RSS growth while 40 prepared pages (9,085 lines) were held, divided by their lines
+/// (27.8 KB under Skia, 28.0 KB under Impeller; 6.2 MB per page). Used by
+/// [DafPreparedPage.estimatedBytes].
+const int kDafBytesPerParagraph = 28 * 1024;
+
+/// Decides a page's layout in short slices (package-internal; used by the cache).
+class LayoutJob {
+  LayoutJob(this.page, this.style, double layoutWidth) : _e = Engine(page, layoutWidth, style.fonts);
+  final DafPage page;
+  final DafStyle style;
+  final Engine _e;
+
+  /// Works until [budgetMicros] is spent (null: to the end); true when done.
+  bool decideSome(int? budgetMicros) => _e.layoutSome(budgetMicros);
+
+  DafLayout get layout => DafLayout._(page, style, _e.result);
+}
+
+/// Builds a page's paragraphs in short slices (package-internal; used by the cache).
+class PrepareJob {
+  PrepareJob(DafLayout layout) : page = DafPreparedPage._(layout.page, layout.style, layout._l);
+
+  final DafPreparedPage page;
+  int _next = 0;
+
+  /// Works until [budgetMicros] is spent (null: to the end); true when done.
+  bool buildSome(int? budgetMicros) {
+    final sw = Stopwatch()..start();
+    final items = page.layout.items;
+    while (_next < items.length) {
+      page._single(items[_next++]);
+      if (budgetMicros != null && sw.elapsedMicroseconds >= budgetMicros) break;
+    }
+    page.buildMicros += sw.elapsedMicroseconds;
+    return _next >= items.length;
+  }
+}
+
+/// The layout decisions for a page (no paragraphs yet): the first half of preparing a
+/// page, split out so it can run in its own idle slice.
+class DafLayout {
+  DafLayout._(this.page, this.style, this._l);
+
+  factory DafLayout.decide(DafPage page, {DafStyle style = const DafStyle(), double layoutWidth = kDafLayoutWidth}) =>
+      DafLayout._(page, style, Engine(page, layoutWidth, style.fonts).layout());
+
+  final DafPage page;
+  final DafStyle style;
+  final PageLayout _l;
+
+  double get width => _l.width;
+  double get height => _l.height;
+
+  /// Counters: items, overflow (squeezed full lines), mgLoose, decideUs.
+  Map<String, num> get stats => Map.unmodifiable(_l.stats);
+}

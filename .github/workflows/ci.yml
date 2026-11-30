@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Also called by publish-pub-dev.yml, so a version is published only from a green commit.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, analyze, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pin formatter, analyzer and test runner together.
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: No CRLF in tracked text files
+        run: |
+          set -euo pipefail
+          bad="$(git ls-files --eol | awk '$2 == "w/crlf" && $4 !~ /\.(bat|cmd)$/ {print $4}')"
+          if [ -n "$bad" ]; then
+            echo "::error::CRLF line endings in:"; echo "$bad"; exit 1
+          fi
+
+      - name: flutter pub get
+        run: |
+          flutter pub get
+          (cd example && flutter pub get)
+
+      - name: dart format
+        run: dart format --output=none --set-exit-if-changed lib test example/lib
+
+      - name: flutter analyze
+        run: flutter analyze lib test example/lib
+
+      # The fonts are not in the repository (the host licenses and ships them), so the tests that
+      # measure text skip here; the parser, database, model and cache tests run.
+      - name: flutter test
+        run: flutter test
+
+      - name: Validate the pub.dev package
+        run: flutter pub publish --dry-run

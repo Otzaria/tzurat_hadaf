@@ -1,0 +1,27 @@
+name: tzurat_hadaf
+description: "Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data format: model, SQLite reader, layout engine and a page widget."
+version: 0.1.0
+repository: https://github.com/Otzaria/tzurat_hadaf
+issue_tracker: https://github.com/Otzaria/tzurat_hadaf/issues
+documentation: https://github.com/Otzaria/tzurat_hadaf/blob/main/doc/DAF-FORMAT.md
+topics:
+  - talmud
+  - hebrew
+  - text-layout
+  - typography
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  sqlite3: ^3.7.1
+  zstandard: ^1.5.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  zstandard_native: ^1.5.6

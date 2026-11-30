@@ -1,0 +1,127 @@
+# The tzurat-hadaf page data format, version 1
+
+This is the fixed format of the page database that the `tzurat_hadaf` package displays. It describes the
+data a reader gets.
+
+## Principles
+
+- **The page layout is in the data.** Every line break, position and size is already fixed. A display program
+  redoes only the decisions that depend on its own fonts: measure natural widths, apply the per-kind squeeze,
+  justify, decide loose margin lines, shrink headings. None of that is precomputed.
+- **Compact and fast.** One page is one JSON object compressed with zstd. Loading and decoding a page takes
+  under 1 ms.
+
+## Container: one SQLite file
+
+The default file name is `tzurat_hadaf.db`. The tables are:
+
+```sql
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE tract(name TEXT PRIMARY KEY, ord INTEGER NOT NULL UNIQUE, pages INTEGER NOT NULL);
+CREATE TABLE page(
+  tract TEXT NOT NULL,     -- tractate name in Hebrew, e.g. 'ברכות'
+  page  TEXT NOT NULL,     -- page name, e.g. 'ב-א'
+  ord   INTEGER NOT NULL,  -- order inside the tractate, from 0
+  data  BLOB NOT NULL,     -- zstd frame of the UTF-8 page JSON below
+  PRIMARY KEY(tract, page)
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX page_ord ON page(tract, ord);
+```
+
+These are the required `meta` keys:
+
+| key | value |
+|---|---|
+| `format` | `tzurat-hadaf-page` |
+| `version` | `1` |
+| `compression` | `zstd` (plain frames, no dictionary in version 1) |
+| `pages` | number of pages |
+| `created` | ISO date-time |
+
+Other `meta` keys may be present (for example `sources` or `zstd_level`); readers ignore keys they do not know.
+
+Version 1 uses no zstd dictionary, so any zstd decoder on any platform can read the file.
+
+A reader must check `format`, `version` and `compression` before reading pages, and refuse a format, version or
+compression it does not know.
+
+## Page JSON
+
+```json
+{
+  "v": 1,
+  "tract": "ברכות",
+  "page": "ב-א",
+  "w": 3751, "h": 5543,
+  "boldEm": 1.3, "leadEm": 1.82,
+  "els": [ ... ]
+}
+```
+
+- **`w`, `h`:** the page proportions. Only the ratio matters to the display.
+- **`boldEm`:** the font-size multiplier of bold words (`b`) inside Rashi and Tosafot.
+- **`leadEm`:** the same for the opening words (`lead`).
+- **Required page keys:** `v`, `tract`, `page`, `w`, `h`, `boldEm`, `leadEm`, `els` (`els` may be empty: two
+  pages of the Shas are blank). `srcs` is optional. A reader refuses a page whose `v` is not an integer it knows.
+
+### Element
+
+An element is one positioned line, heading or header of the page. Elements are in drawing order.
+
+| key | type | meaning |
+|---|---|---|
+| `c` | array of strings | class tokens: the kind of the element (`line`, `head`, `header`) and its modifiers |
+| `r` | number | right edge, % of page width |
+| `l` | number | left edge, % of page width |
+| `t` | number | top, % of page height |
+| `w` | number | width, % of page width |
+| `h` | number | height, % of page height |
+| `fs` | number | font size, % of page width |
+| `bw` | number | border width (frame of a tractate opening) |
+| `ta` | string | text alignment |
+| `jc` | string | content alignment (seen: `flex-start` on drop words) |
+| `dw` | number | target width of the line, % of page width |
+| `df` | number | expected squeeze of the line |
+| `ink` | number | ink width hint |
+| `short` | string | short-line marker |
+| `dk` | string | margin lines: the commentary kind (`rc`, `to`, `em`, `rg`, `mh`, `gl`, `ty`, `tr`, `rn`, `rz`, `sm`, `rs`, ...); not drawn |
+| `db` | integer | margin lines: the number of the margin block on the page; not drawn |
+| `runs` | array | the inline content |
+
+- Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
+- Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
+  `dw`/`df`/`ink`/`boldEm`/`leadEm` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
+  and `db` are integers.
+- Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
+  `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`. A reader ignores tokens it does not know.
+
+### Runs
+
+`runs` is an array of `[text, flags]` or `[text, flags, src]`.
+
+- **`text`:** plain text. Line breaks do not occur inside a line.
+- **`flags`:** the stack of inline styles around the text, outer to inner. Each is one of:
+
+  | flag | meaning |
+  |---|---|
+  | `b` | bold word |
+  | `lead` | opening words |
+  | `small` | small text |
+  | `mk` | raised reference mark |
+  | `cap` | large initial |
+
+  A reader keeps flags it does not know and draws the text as if they were absent.
+- **Coordinates for readers:** positions are in percent of the page; a display program chooses its own pixel
+  units (the Flutter package lays out at a width of 1000 logical pixels and scales).
+  Two neighbouring runs may have the same flags. A run of spaces only (between two styled words) is a run like
+  any other.
+- A page can have no elements (`"els":[]`).
+- **`src`** (optional): where the run's words are in the Otzaria text, `[srcIndex, firstWordIndex]`. `srcIndex`
+  points into the page's optional `srcs` array of `{"ref": heRef}` objects. Readers that do not need it ignore it.
+  When no run has it, `meta` has `sources = none`.
+
+## Compatibility rules
+
+- A new optional key or a new class token does not change the version. Readers ignore what they do not know.
+- Changing the meaning or the unit of an existing key, or a new required key, raises `version`.
+- The sample pages in `test/fixtures/` are the reference for readers.

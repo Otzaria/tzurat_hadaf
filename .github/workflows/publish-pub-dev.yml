@@ -1,0 +1,98 @@
+name: Publish to pub.dev
+
+# Started by release-tag.yml on a version tag (or by pushing a v* tag by hand). Runs the full CI
+# on the tagged commit first, then publishes through pub.dev automated publishing: the run's OIDC
+# token authenticates, so there is no pub.dev secret in this repository.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-pub-dev-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: The tag matches the pubspec version
+        env:
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          pubspec_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '\r')"
+          if [ "$REF_TYPE" != "tag" ] || [ "$TAG" != "v$pubspec_version" ]; then
+            echo "::error::Publishing must run on tag v$pubspec_version, matching pubspec.yaml (got $REF_TYPE $TAG)."
+            exit 1
+          fi
+
+  ci:
+    name: CI on the tagged commit
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: flutter pub publish
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Only publishing may request a pub.dev OIDC token.
+      id-token: write
+    # Safety net: a failed authentication does not fail but hangs (pub starts a local server and
+    # waits for a redirect that never comes).
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      - name: Validate the pub.dev package
+        run: flutter pub publish --dry-run
+
+      # The pub bundled with Flutter does not exchange the OIDC token with pub.dev itself: it falls
+      # back to the interactive login and waits until the run is killed. So fetch the token here
+      # and register it as the pub.dev token.
+      - name: Authenticate to pub.dev with the run's OIDC token
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::No OIDC token for this run: permissions must include id-token: write."
+            exit 1
+          fi
+          token="$(curl -sS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://pub.dev" \
+            | jq -r '.value')"
+          if [ -z "$token" ] || [ "$token" = "null" ]; then
+            echo "::error::The OIDC token request failed."
+            exit 1
+          fi
+          # Mask before any use, so the token cannot leak into the log.
+          echo "::add-mask::$token"
+          echo "PUB_TOKEN=$token" >> "$GITHUB_ENV"
+          dart pub token add https://pub.dev --env-var PUB_TOKEN
+
+      - name: flutter pub publish --force
+        run: flutter pub publish --force

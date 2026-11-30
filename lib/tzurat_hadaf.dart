@@ -1,0 +1,15 @@
+/// Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data format v1.
+library;
+
+// the database layer uses SQLite through FFI; on the web DafDatabase.open throws
+export 'src/database.dart'
+    if (dart.library.js_interop) 'src/database_web.dart'
+    show DafDatabase, DafDecompressor, DafPageRef, DafTract, decodePageBlob, kDafFormatName;
+export 'src/engine.dart' show clearMeasureCaches;
+export 'src/metrics.dart' show DafFontMetrics;
+export 'src/model.dart'
+    show DafElement, DafFormatException, DafPage, DafRun, DafRunSource, DafVersionException, kDafFormatVersion;
+export 'src/page_cache.dart' show DafPageCache, DafPageLoader, DafTaskRunner;
+export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, RenderDafPage;
+export 'src/prepared_page.dart' show DafHit, DafLayout, DafPreparedPage, kDafBytesPerParagraph, kDafLayoutWidth;
+export 'src/style.dart' show DafFontRole, DafFonts, DafStyle;
