@@ -1,3 +1,10 @@
+## 0.1.1 (unreleased)
+
+- A Rashi-script line (`r`, `t`, or `mg` without `sq`) that does not fit first narrows its word spaces, down to
+  0.6 of the font's space, and only then squeezes its letters. Square-script lines keep squeezing only.
+- A loose margin line stops justifying at a word gap of 1.25 em (was 1.0 em) and is right-aligned beyond it.
+- `DafLayout.stats` has a `narrowed` counter (lines whose spaces were narrowed).
+
 ## 0.1.0
 
 First release.

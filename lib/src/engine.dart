@@ -8,7 +8,11 @@ import 'model.dart';
 import 'style.dart';
 
 /// The widest word gap (em) a loose margin line may get.
-const double _kMgGap = 1.0;
+const double _kMgGap = 1.25;
+
+/// How far a Rashi-script line that does not fit narrows its word spaces before its letters are
+/// squeezed, as a share of the font's space.
+const double _kMinSpace = 0.6;
 
 /// A piece of inline content (one run) with its resolved style.
 class Piece {
@@ -304,7 +308,7 @@ class Engine {
 
   Map<String, double>? _med;
   final _items = <Item>[];
-  var _next = 0, _overflow = 0, _loose = 0, _us = 0;
+  var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _us = 0;
   PageLayout? _result;
 
   /// The finished layout (after [layoutSome] returned true).
@@ -336,6 +340,7 @@ class Engine {
     stats['items'] = _items.length;
     stats['overflow'] = _overflow;
     stats['mgLoose'] = _loose;
+    stats['narrowed'] = _narrowed;
     stats['decideUs'] = _us;
     _result = PageLayout(page, width, _items, stats);
     return true;
@@ -419,7 +424,19 @@ class Engine {
         }
       }
       var f = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
-      if (nat * f > target) {
+      var fits = !(nat * f > target);
+      if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
+        // A Rashi-script line that does not fit first narrows its word spaces, down to _kMinSpace of
+        // the font's space, and only then squeezes the letters.
+        final room = spaces * (1 - _kMinSpace) * spaceEm(role) * boxFs;
+        _narrowed++;
+        if (nat - target / f <= room) {
+          fits = true; // the narrowed spaces make it fit: box target / f
+        } else {
+          f = target / (nat - room);
+          _overflow++;
+        }
+      } else if (!fits) {
         f = target / nat;
         _overflow++;
       }

@@ -482,6 +482,7 @@ class DafLayout {
   double get width => _l.width;
   double get height => _l.height;
 
-  /// Counters: items, overflow (squeezed full lines), mgLoose, decideUs.
+  /// Counters: items, overflow (lines whose letters are squeezed to fit), mgLoose, narrowed (lines whose
+  /// word spaces are narrowed first), decideUs.
   Map<String, num> get stats => Map.unmodifiable(_l.stats);
 }

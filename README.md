@@ -157,8 +157,9 @@ prepared.dispose();
 
 **Layout and painting**
 - `DafLayout.decide(page, {style, layoutWidth})`: the font-dependent decisions (per-kind squeeze from
-  the median `df` clamped to 0.85–1.1, overflow squeeze, centered/single/drop-word/ragged
-  lines, loose margin lines, heading fit).
+  the median `df` clamped to 0.85–1.1; a Rashi-script line that does not fit first narrows its word
+  spaces, down to 0.6 of the font's space, and only then is squeezed; centered/single/drop-word/ragged
+  lines; loose margin lines, justified up to a word gap of 1.25 em and right-aligned beyond it; heading fit).
 - `DafPreparedPage.fromLayout(layout)` / `DafPreparedPage.prepare(page, {style, layoutWidth})`:
   one `ui.Paragraph` per element. Must run on the UI isolate; do it outside the frame (the cache
   does). Call `dispose()` when done.
