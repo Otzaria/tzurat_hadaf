@@ -1,4 +1,10 @@
-## 0.1.1 (unreleased)
+## 0.2.0
+
+- Add text and source selection with draggable handles.
+- Add continuous page scrolling and animated book turns with bounded repeated navigation.
+- Preserve the visible page while page dimensions change.
+- Add optional page borders and improve marginal text justification.
+- Keep format validation and font parsing safeguards.
 
 - A Rashi-script line (`r`, `t`, or `mg` without `sq`) that does not fit first narrows its word spaces, down to
   0.6 of the font's space, and only then squeezes its letters. Square-script lines keep squeezing only.

@@ -130,6 +130,7 @@ class DafPageCache extends ChangeNotifier {
   DafStyle _style;
   int _gen = 0;
   int _focus = 0;
+  int _visibleFirst = 0, _visibleLast = 0;
   bool _disposed = false;
   final _entries = <int, _Entry>{};
 
@@ -162,7 +163,7 @@ class DafPageCache extends ChangeNotifier {
     _entries.clear();
     _disposeLater(unfinished);
     _disposePagesLater(replaced);
-    focus(_focus);
+    focusRange(_visibleFirst, _visibleLast, current: _focus);
     notifyListeners();
   }
 
@@ -179,9 +180,23 @@ class DafPageCache extends ChangeNotifier {
   /// Makes [index] the current page: it is prepared first, without waiting for idle
   /// time; its neighbours follow in idle time; pages outside the window are freed.
   void focus(int index) {
+    focusRange(index, index, current: index);
+  }
+
+  /// Keeps every visible page prepared before prefetching its neighbours.
+  /// The visible range must fit in [budget].
+  void focusRange(int first, int last, {int? current}) {
     if (_disposed) return;
-    _focus = index.clamp(0, length == 0 ? 0 : length - 1);
-    final lo = _focus - radius, hi = _focus + radius;
+    if (length == 0) return;
+    first = first.clamp(0, length - 1);
+    last = last.clamp(first, length - 1);
+    if (last - first + 1 > budget) {
+      throw ArgumentError('Visible pages exceed the page cache budget');
+    }
+    _visibleFirst = first;
+    _visibleLast = last;
+    _focus = (current ?? first).clamp(first, last);
+    final lo = first - radius, hi = last + radius;
     final gone = <_Entry>[];
     _entries.removeWhere((i, e) {
       if (i >= lo && i <= hi) return false;
@@ -198,9 +213,12 @@ class DafPageCache extends ChangeNotifier {
     _disposePagesLater(staleGone);
     if (length == 0) return;
     get(_focus);
+    for (var i = first; i <= last; i++) {
+      if (i != _focus) get(i);
+    }
     // nearest first; forward before backward
     for (var d = 1; d <= radius; d++) {
-      for (final i in [_focus + d, _focus - d]) {
+      for (final i in [last + d, first - d]) {
         if (i < 0 || i >= length) continue;
         if (!_entries.containsKey(i) && _entries.length >= budget) continue;
         _ensure(i, urgent: false);
@@ -215,7 +233,9 @@ class DafPageCache extends ChangeNotifier {
     final gone = <_Entry>[];
     for (final k in keys) {
       if (_entries.length <= budget) break;
-      if (k == _focus || k == protect) continue;
+      if (k == _focus || k == protect || (k >= _visibleFirst && k <= _visibleLast)) {
+        continue;
+      }
       gone.add(_entries.remove(k)!);
     }
     _disposeLater(gone);
@@ -322,9 +342,6 @@ class DafPageCache extends ChangeNotifier {
         await _slices(index, e, prepared.recordSome);
       }
     } catch (err, st) {
-      // A page that failed before it was handed out is disposed here; one already handed
-      // out (e.page) is disposed after the next frame if this removes its entry, or by
-      // whoever removed the entry before.
       if (built != null && e.page == null) built.dispose();
       if (_alive(index, e)) {
         _entries.remove(index);

@@ -1,4 +1,3 @@
-// The font-dependent layout decisions of every page:
 // natural widths, per-kind squeeze, justification, loose margin lines, heading fit.
 import 'dart:ui' as ui;
 
@@ -7,11 +6,9 @@ import 'package:flutter/painting.dart';
 import 'model.dart';
 import 'style.dart';
 
-/// The widest word gap (em) a loose margin line may get.
 const double _kMgGap = 1.25;
 
-/// How far a Rashi-script line that does not fit narrows its word spaces before its letters are
-/// squeezed, as a share of the font's space.
+/// before its letters are squeezed, as a share of the font's space.
 const double _kMinSpace = 0.6;
 
 /// A piece of inline content (one run) with its resolved style.
@@ -21,20 +18,20 @@ class Piece {
   final DafFontRole role;
   final FontWeight weight;
 
-  /// Font size in layout px.
+  /// CSS font-size in px.
   final double emSize;
   final DafFonts fonts;
 
-  /// Raised reference letter (`mk`), laid out as a placeholder.
+  /// Superscript reference letter (`sup.mk`), laid out as a placeholder.
   final bool mark;
 
   String get family => fonts.family(role);
   double get fontSize => emSize * fonts.sizeAdjust(role);
 
-  /// Raised by .85 em (own em).
+  /// vertical-align: .85em (own em).
   double get raise => 0.85 * emSize;
 
-  /// Gap of .08 em on the left.
+  /// margin-left: .08em.
   double get gapLeft => 0.08 * emSize;
 
   /// [spaceExtra] is the justification added to every space. Flutter's wordSpacing drops
@@ -62,7 +59,6 @@ class Piece {
 
 enum Place { right, center, left }
 
-/// Everything needed to draw one element after the layout decisions.
 class Item {
   Item({
     required this.index,
@@ -87,7 +83,7 @@ class Item {
   final DafElement el;
   final List<Piece> pieces;
   final DafFontRole baseRole;
-  final double baseSize; // layout px
+  final double baseSize; // CSS px
   final double anchorRight; // x of the box's right edge (scale origin)
   final double boxW; // box width before scaleX
   final double contentW; // laid out content width incl. word spacing
@@ -96,7 +92,7 @@ class Item {
   final double scaleX;
   final double baseline; // y of the alphabetic baseline
   final double top, height; // the element box, page px
-  final Rect? frame; // header: the frame rect
+  final Rect? frame; // header: the border-image frame rect
 
   /// x of the content's right edge, before scaling, relative to anchorRight (<= 0).
   double get contentRightOffset => switch (align) {
@@ -174,7 +170,7 @@ void clearMeasureCaches() {
   _spaceEm.clear();
 }
 
-/// Single-line paragraph for a mark (`mk`), drawn at its placeholder box.
+/// Single-line paragraph for a mark (sup.mk), drawn at its placeholder box.
 ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
   final b = ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: TextDirection.rtl))
     ..pushStyle(p.style(color: color).getTextStyle())
@@ -194,17 +190,16 @@ class Engine {
   double get pw => width;
   double get ph => width * page.aspect;
 
-  // ---- style resolution ----
-
   (DafFontRole, FontWeight) baseFont(DafElement el) {
-    if (el.isHeader || el.has('special') || el.has('dropword')) return (DafFontRole.title, FontWeight.w400);
+    if (el.isHeader || el.has('dropword')) return (DafFontRole.title, FontWeight.w400);
+    if (el.has('special')) return (DafFontRole.square, FontWeight.w400);
     if (el.isHead) return (DafFontRole.square, FontWeight.w700);
     final k = el.kind;
     if (k == 'g' || (k == 'mg' && el.has('sq'))) return (DafFontRole.square, FontWeight.w400);
     return (DafFontRole.rashi, FontWeight.w400);
   }
 
-  List<Piece> pieces(DafElement el, double boxFs) {
+  List<Piece> pieces(DafElement el, double cssFs) {
     final (role0, w0) = baseFont(el);
     final k = el.kind;
     final special = el.has('special');
@@ -213,7 +208,7 @@ class Engine {
     for (final r in el.runs) {
       var role = role0;
       var w = w0;
-      var size = boxFs;
+      var size = cssFs;
       var mark = false;
       for (final f in r.flags) {
         switch (f) {
@@ -231,7 +226,9 @@ class Engine {
               w = FontWeight.w700;
             }
           case 'lead':
-            if (k == 'r' || k == 't') {
+            if (special) {
+              w = FontWeight.w700;
+            } else if (k == 'r' || k == 't') {
               role = DafFontRole.square;
               w = FontWeight.w700;
               size *= page.leadEm;
@@ -260,7 +257,6 @@ class Engine {
     return out;
   }
 
-  /// (width('א א') - width('אא')) / 100 at 100px, measured with the registered fonts.
   double spaceEm(DafFontRole role) {
     final fam = fonts.family(role);
     return _spaceEm.putIfAbsent('$fam|${fonts.sizeAdjust(role)}', () {
@@ -279,7 +275,6 @@ class Engine {
     });
   }
 
-  /// Natural width of the content with normal spaces.
   double natural(List<Piece> ps) {
     final para = buildLineParagraph(ps, 0, width: double.infinity);
     final w = para.maxIntrinsicWidth;
@@ -297,8 +292,6 @@ class Engine {
     }
     return n;
   }
-
-  // ---- the decisions ----
 
   /// Lays out the whole page in one go.
   PageLayout layout() {
@@ -320,7 +313,7 @@ class Engine {
     if (_result != null) return true;
     final sw = Stopwatch()..start();
     if (_med == null) {
-      // med per kind: median of df over the lines of that kind carrying it, clamped .85-1.1
+      // med per kind: median of data-f over the lines of that kind carrying it, clamped .85-1.1
       final med = <String, double>{};
       for (final k in const ['g', 'r', 't', 'mg']) {
         final v = [
@@ -351,27 +344,27 @@ class Engine {
     final items = _items;
     final el = page.elements[index];
     if (el.runs.isEmpty) return;
-    final boxFs = (el.fontSize ?? 0) / 100 * pw;
+    final cssFs = (el.fontSize ?? 0) / 100 * pw;
     final (role, _) = baseFont(el);
     final top = (el.top ?? 0) / 100 * ph;
     final h = (el.height ?? 0) / 100 * ph;
     if (el.isLine) {
-      final ps = pieces(el, boxFs);
+      final ps = pieces(el, cssFs);
       final target = (el.dataW ?? 0) / 100 * pw;
       final right = pw - (el.right ?? 0) / 100 * pw;
       final spaces = countSpaces(ps);
       final nat = natural(ps);
       final dropword = el.has('dropword');
       final baseline = dropword
-          ? top + (h - boxFs) / 2 + fonts.baseline(role) * boxFs
-          : top + fonts.baseline(role) * boxFs;
+          ? top + (h - cssFs) / 2 + fonts.baseline(role) * cssFs
+          : top + fonts.baseline(role) * cssFs;
       Item mk({required double boxW, required double contentW, required Place align, double ws = 0, double sx = 1}) =>
           Item(
             index: index,
             el: el,
             pieces: ps,
             baseRole: role,
-            baseSize: boxFs,
+            baseSize: cssFs,
             anchorRight: right,
             boxW: boxW,
             contentW: contentW,
@@ -382,25 +375,36 @@ class Engine {
             top: top,
             height: h,
           );
+      final explicitAlign = switch (el.textAlign) {
+        'left' => Place.left,
+        'right' => Place.right,
+        'center' => Place.center,
+        _ => null,
+      };
+      final explicitJustify = el.textAlign == 'justify';
       if (!(target > 0)) {
-        // no target width: the box keeps its width
+        // no data-w: the box keeps its CSS width
         final w = (el.width ?? 0) / 100 * pw;
-        items.add(mk(boxW: w, contentW: nat, align: el.has('center') ? Place.center : Place.right));
+        items.add(mk(boxW: w, contentW: nat, align: explicitAlign ?? (el.has('center') ? Place.center : Place.right)));
         return;
       }
-      final center = el.has('center') || dropword;
-      final free = center || el.has('single') || el.has('ragged');
+      final center =
+          !explicitJustify &&
+          (explicitAlign == Place.center ||
+              (explicitAlign == null && (el.has('center') || (dropword && el.justifyContent != 'flex-start'))));
+      final free =
+          !explicitJustify && (explicitAlign != null || center || dropword || el.has('single') || el.has('ragged'));
       if (free) {
         if (nat > target + 1) {
           _overflow++;
           items.add(mk(boxW: nat, contentW: nat, align: Place.right, sx: target / nat));
         } else {
-          items.add(mk(boxW: target, contentW: nat, align: center ? Place.center : Place.right));
+          items.add(mk(boxW: target, contentW: nat, align: explicitAlign ?? (center ? Place.center : Place.right)));
         }
         return;
       }
       final kind = el.kind;
-      if (kind == 'mg') {
+      if (kind == 'mg' && !explicitJustify) {
         // mgLoose
         var handled = false;
         if (el.short != null && el.ink != null) {
@@ -410,10 +414,10 @@ class Engine {
             handled = true;
           }
         }
-        if (!handled && spaces > 0 && nat < target) {
+        if (!handled && el.commentaryKind != 'to' && spaces > 0 && nat < target) {
           final sp = spaceEm(role);
-          if ((target - nat) / spaces > (_kMgGap - sp) * boxFs) {
-            final ws = (_kMgGap - sp) * boxFs;
+          if ((target - nat) / spaces > (_kMgGap - sp) * cssFs) {
+            final ws = (_kMgGap - sp) * cssFs;
             items.add(mk(boxW: target, contentW: nat + ws * spaces, align: Place.right, ws: ws));
             handled = true;
           }
@@ -426,9 +430,9 @@ class Engine {
       var f = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
       var fits = !(nat * f > target);
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
-        // A Rashi-script line that does not fit first narrows its word spaces, down to _kMinSpace of
-        // the font's space, and only then squeezes the letters.
-        final room = spaces * (1 - _kMinSpace) * spaceEm(role) * boxFs;
+        // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
+        // gaps * (1 - MIN_SPACE) * spaceEm * fontSize)), and only then squeezes the letters.
+        final room = spaces * (1 - _kMinSpace) * spaceEm(role) * cssFs;
         _narrowed++;
         if (nat - target / f <= room) {
           fits = true; // the narrowed spaces make it fit: box target / f
@@ -444,7 +448,7 @@ class Engine {
       final ws = spaces > 0 ? (boxW - nat) / spaces : 0.0;
       items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f));
     } else if (el.isHead || el.isHeader) {
-      var fs = boxFs;
+      var fs = cssFs;
       var ps = pieces(el, fs);
       final nat0 = natural(ps);
       var nat = nat0;
@@ -456,9 +460,9 @@ class Engine {
         final pad = el.isHeader ? 0.2 : 0.0;
         for (var k = 0; k < 20 && nat + pad * fs > client + 1; k++) {
           fs *= 0.97;
-          nat = nat0 * fs / boxFs;
+          nat = nat0 * fs / cssFs;
         }
-        if (fs != boxFs) {
+        if (fs != cssFs) {
           ps = pieces(el, fs);
           nat = natural(ps);
         }

@@ -6,6 +6,7 @@ import 'engine.dart';
 import 'frame_painter.dart';
 import 'model.dart';
 import 'style.dart';
+import 'selection.dart';
 
 /// The layout width the package lays pages out at by default (logical px). The page is
 /// drawn scaled from this width to whatever size the widget gets.
@@ -85,7 +86,6 @@ class DafHit {
 
 /// A page laid out and turned into paragraphs, ready to paint.
 ///
-/// Build it on the UI isolate (it uses dart:ui text layout), ideally outside the frame,
 /// e.g. through [DafPageCache]. Call [dispose] when it is no longer shown.
 ///
 /// Page coordinates are logical px at [layoutWidth]: x in 0..layoutWidth,
@@ -93,7 +93,6 @@ class DafHit {
 class DafPreparedPage {
   DafPreparedPage._(this.page, this.style, this.layout);
 
-  /// Lays out [page] and builds its paragraphs, in one go.
   factory DafPreparedPage.prepare(
     DafPage page, {
     DafStyle style = const DafStyle(),
@@ -102,7 +101,6 @@ class DafPreparedPage {
     return DafPreparedPage.fromLayout(DafLayout.decide(page, style: style, layoutWidth: layoutWidth));
   }
 
-  /// Builds the paragraphs of a decided layout, with the layout's style.
   factory DafPreparedPage.fromLayout(DafLayout layout) {
     final job = PrepareJob(layout);
     job.buildSome(null);
@@ -117,7 +115,6 @@ class DafPreparedPage {
   late final FramePainter _frame = FramePainter(style.ink);
   bool _disposed = false;
 
-  /// Microseconds spent building paragraphs.
   int buildMicros = 0;
 
   /// Microseconds spent in the layout decisions.
@@ -153,7 +150,7 @@ class DafPreparedPage {
         final p = markPieces[i];
         final mp = markParagraph(p, color: color);
         final b = boxes[i];
-        // glyph sits at the right of its box (the gap is on its left); baseline raised .85em
+        // glyph sits at the right of its box (margin-left is on its left); baseline raised .85em
         final boxBaseline = b.top + p.fontSize * 0.8;
         marks.add(_Mark(mp, b.right - mp.maxIntrinsicWidth, boxBaseline - p.raise - mp.alphabeticBaseline));
       }
@@ -320,6 +317,37 @@ class DafPreparedPage {
   /// The box of element [element] in page coordinates, or null if it is not drawn.
   Rect? elementRect(int element) => _find(element)?.bounds;
 
+  /// A logical text boundary in page coordinates. Affinity selects the adjoining
+  /// cluster at a bidi boundary; the cluster's direction determines its edge.
+  Rect? caretRect(int element, int offset, {ui.TextAffinity affinity = ui.TextAffinity.downstream}) {
+    if (_disposed) return null;
+    final d = _find(element);
+    if (d == null || d.item.el.text.isEmpty) return null;
+    final text = d.item.el.text;
+    final at = DafTextIndex.boundary(text, offset);
+    final trailing = at == text.length || (at > 0 && affinity == ui.TextAffinity.upstream);
+    final probe = trailing ? DafTextIndex.boundary(text, at - 1) : at;
+    var mi = 0;
+    for (final s in d.segs) {
+      final markIndex = mi;
+      if (s.mark) mi++;
+      if (probe < s.elStart || probe >= s.elStart + s.elLen) continue;
+      final paragraph = s.mark && markIndex < d.marks.length ? d.marks[markIndex].para : d.para;
+      final po = s.mark ? probe - s.elStart : s.paraStart + probe - s.elStart;
+      final glyph = paragraph.getGlyphInfoAt(po);
+      if (glyph == null) return null;
+      var r = glyph.graphemeClusterLayoutBounds;
+      if (s.mark && markIndex < d.marks.length) {
+        final m = d.marks[markIndex];
+        r = r.shift(Offset(m.dx, m.dy));
+      }
+      final rtl = glyph.writingDirection == ui.TextDirection.rtl;
+      final x = rtl ? (trailing ? r.left : r.right) : (trailing ? r.right : r.left);
+      return d.fromPara(Rect.fromLTRB(x, r.top, x, r.bottom));
+    }
+    return null;
+  }
+
   /// The text of the drawn elements, one line each, in the page data's order (for
   /// screen readers; see [DafPageView.semanticsIncludeText]). Empty once disposed.
   String get semanticsText => _drawn.map((d) => d.item.el.text).join('\n');
@@ -329,13 +357,16 @@ class DafPreparedPage {
 
   /// The element, run and character at [p] (page coordinates), or null if no element
   /// box contains the point.
-  DafHit? hitTest(Offset p) {
+  DafHit? hitTest(Offset p, {String? stream, bool nearest = false}) {
     if (_disposed) return null;
     _Drawn? best;
     var bestDist = double.infinity;
     for (final d in _drawn) {
-      if (!d.bounds.contains(p)) continue;
-      final dist = (d.bounds.center.dy - p.dy).abs();
+      if (stream != null && DafTextIndex.streamFor(page, d.item.el) != stream) continue;
+      if (!nearest && !d.bounds.contains(p)) continue;
+      final dx = p.dx < d.bounds.left ? d.bounds.left - p.dx : (p.dx > d.bounds.right ? p.dx - d.bounds.right : 0.0);
+      final dy = p.dy < d.bounds.top ? d.bounds.top - p.dy : (p.dy > d.bounds.bottom ? p.dy - d.bounds.bottom : 0.0);
+      final dist = nearest ? dy * dy + dx * dx : (d.bounds.center.dy - p.dy).abs();
       if (dist < bestDist) {
         bestDist = dist;
         best = d;
@@ -447,7 +478,6 @@ class LayoutJob {
   DafLayout get layout => DafLayout._(page, style, _e.result);
 }
 
-/// Builds a page's paragraphs in short slices (package-internal; used by the cache).
 class PrepareJob {
   PrepareJob(DafLayout layout) : page = DafPreparedPage._(layout.page, layout.style, layout._l);
 

@@ -1,6 +1,11 @@
 /// Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data format v1.
 library;
 
+export 'src/book_turn.dart' show DafBookTurn, DafBookTurnController;
+export 'src/continuous_view.dart' show DafContinuousController, DafContinuousView;
+export 'src/selection.dart';
+export 'src/selectable_page.dart';
+
 // the database layer uses SQLite through FFI; on the web DafDatabase.open throws
 export 'src/database.dart'
     if (dart.library.js_interop) 'src/database_web.dart'
@@ -8,7 +13,15 @@ export 'src/database.dart'
 export 'src/engine.dart' show clearMeasureCaches;
 export 'src/metrics.dart' show DafFontMetrics;
 export 'src/model.dart'
-    show DafElement, DafFormatException, DafPage, DafRun, DafRunSource, DafVersionException, kDafFormatVersion;
+    show
+        DafElement,
+        DafFormatException,
+        DafPage,
+        DafRun,
+        DafRunSource,
+        DafTextSource,
+        DafVersionException,
+        kDafFormatVersion;
 export 'src/page_cache.dart' show DafPageCache, DafPageLoader, DafTaskRunner;
 export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, RenderDafPage;
 export 'src/prepared_page.dart' show DafHit, DafLayout, DafPreparedPage, kDafBytesPerParagraph, kDafLayoutWidth;

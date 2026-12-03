@@ -27,6 +27,14 @@ class DafRunSource {
   final int firstWord;
 }
 
+/// Public text address. [lineIndex] is zero-based in the source book.
+class DafTextSource {
+  const DafTextSource({required this.ref, this.title, this.lineIndex});
+  final String ref;
+  final String? title;
+  final int? lineIndex;
+}
+
 /// One inline run: text plus the stack of inline tags around it, outer to inner.
 ///
 /// Known flags: `b`, `lead`, `small`, `mk`, `cap`. Unknown flags are kept and ignored
@@ -38,7 +46,6 @@ class DafRun {
   final DafRunSource? source;
 }
 
-/// One positioned element of the page (a line, heading or header).
 ///
 /// Horizontal values are % of page width, vertical values % of page height,
 /// [fontSize] is % of page width.
@@ -60,10 +67,11 @@ class DafElement {
     this.short,
     this.commentaryKind,
     this.marginBlock,
+    this.streamId,
+    this.streamOrder,
     required this.runs,
   }) : classSet = classes.toSet();
 
-  /// All class tokens, in order.
   final List<String> classes;
 
   /// [classes] as a set, for lookups.
@@ -71,23 +79,34 @@ class DafElement {
   final double? right, left, top, width, height, fontSize, borderWidth;
   final String? textAlign, justifyContent;
 
-  /// `dw`: target width of the line, % of page width.
+  /// `data-w`: target width of the line, % of page width.
   final double? dataW;
 
-  /// `df`: the expected squeeze of the line.
   final double? dataF;
 
-  /// `ink`: ink width hint.
+  /// `data-ink`.
   final double? ink;
 
-  /// `short`: short-line marker.
+  /// `data-short`.
   final String? short;
 
-  /// `dk`: margin lines, the commentary kind (`rc`, `to`, ...). Not drawn.
+  /// `dk` (`data-k`): margin lines, the commentary kind (`rc`, `to`, ...). Not drawn.
   final String? commentaryKind;
 
-  /// `db`: margin lines, the number of the margin block on the page. Not drawn.
+  /// `db` (`data-b`): margin lines, the number of the margin block on the page. Not drawn.
   final int? marginBlock;
+  final String? streamId;
+  final int? streamOrder;
+
+  /// Logical text stream; older files use the element's commentary kind.
+  String? get selectionStream {
+    if (has('catch')) return null;
+    if (streamId != null) return streamId;
+    if (isHeader) return 'g';
+    if (!isLine) return null;
+    return kind == 'mg' ? 'mg:${commentaryKind ?? marginBlock ?? "unknown"}' : kind;
+  }
+
   final List<DafRun> runs;
 
   bool get isLine => classSet.contains('line');
@@ -119,20 +138,21 @@ class DafPage {
     required this.leadEm,
     required this.elements,
     this.sources = const [],
+    this.sourceDetails = const [],
   });
 
   final String tract;
 
-  /// Page name, e.g. `ב-א`.
   final String page;
 
-  /// Page proportions; only the ratio matters.
+  /// Page dimensions; only their ratio matters.
   final double width, height;
   final double boldEm, leadEm;
   final List<DafElement> elements;
 
   /// Optional `srcs`: the Otzaria refs ([DafRunSource.sourceIndex] points here).
   final List<String> sources;
+  final List<DafTextSource> sourceDetails;
 
   /// height / width.
   double get aspect => height / width;
@@ -159,6 +179,16 @@ class DafPage {
       sources: srcs is List
           ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']
           : const [],
+      sourceDetails: srcs is List
+          ? [
+              for (final s in srcs)
+                DafTextSource(
+                  ref: s is Map && s['ref'] is String ? s['ref'] as String : '',
+                  title: s is Map && s['title'] is String ? s['title'] as String : null,
+                  lineIndex: s is Map && s['lineIndex'] is int ? s['lineIndex'] as int : null,
+                ),
+            ]
+          : const [],
     );
   }
 
@@ -170,17 +200,25 @@ class DafPage {
     } on FormatException catch (e) {
       throw DafFormatException('page JSON: ${e.message}');
     }
-    if (j is! Map<String, dynamic>) throw DafFormatException('page JSON must be an object');
+    if (j is! Map<String, dynamic>) {
+      throw DafFormatException('page JSON must be an object');
+    }
     return DafPage.fromJson(j);
   }
 
   static DafElement _element(Object? e, int i) {
-    if (e is! Map<String, dynamic>) throw DafFormatException('els[$i] must be an object');
+    if (e is! Map<String, dynamic>) {
+      throw DafFormatException('els[$i] must be an object');
+    }
     final where = 'els[$i]';
     final c = e['c'];
-    if (c is! List || c.any((x) => x is! String)) throw DafFormatException('$where: "c" must be an array of strings');
+    if (c is! List || c.any((x) => x is! String)) {
+      throw DafFormatException('$where: "c" must be an array of strings');
+    }
     final runs = e['runs'] ?? const [];
-    if (runs is! List) throw DafFormatException('$where: "runs" must be an array');
+    if (runs is! List) {
+      throw DafFormatException('$where: "runs" must be an array');
+    }
     return DafElement(
       classes: c.cast<String>(),
       right: _optNum(e, 'r', where),
@@ -198,6 +236,8 @@ class DafPage {
       short: _optStr(e, 'short', where),
       commentaryKind: _optStr(e, 'dk', where),
       marginBlock: _optInt(e, 'db', where),
+      streamId: _optStr(e, 'si', where),
+      streamOrder: _optInt(e, 'so', where),
       runs: [for (var k = 0; k < runs.length; k++) _run(runs[k], '$where.runs[$k]')],
     );
   }
@@ -207,11 +247,15 @@ class DafPage {
       throw DafFormatException('$where: a run is [text, flags] or [text, flags, src]');
     }
     final flags = r[1] as List;
-    if (flags.any((x) => x is! String)) throw DafFormatException('$where: flags must be strings');
+    if (flags.any((x) => x is! String)) {
+      throw DafFormatException('$where: flags must be strings');
+    }
     DafRunSource? src;
     if (r.length > 2 && r[2] is List) {
       final s = r[2] as List;
-      if (s.length >= 2 && s[0] is int && s[1] is int) src = DafRunSource(s[0] as int, s[1] as int);
+      if (s.length >= 2 && s[0] is int && s[1] is int) {
+        src = DafRunSource(s[0] as int, s[1] as int);
+      }
     }
     return DafRun(r[0] as String, List.unmodifiable(flags.cast<String>()), src);
   }

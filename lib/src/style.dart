@@ -12,19 +12,19 @@ enum DafFontRole {
   /// Rashi script: Rashi, Tosafot and most margin commentaries.
   rashi,
 
-  /// Display face: page header, drop words, `special` lines, `cap` runs.
+  /// Display face: page header, drop words and `cap` runs.
   title,
 }
 
 /// Font family names and metrics. The package bundles no fonts: the host registers them
 /// (pubspec `fonts:` or `FontLoader`) and passes the family names here.
 ///
-/// The metric defaults belong to the default fonts (OT Vilna,
+/// The metric defaults belong to the fonts the format was measured with (OT Vilna,
 /// Romm Vilna Title, Mekorot Rashi). If you use other fonts or other versions of them,
 /// derive the baselines from the fonts you load with [withMetrics] and
 /// [DafFontMetrics.fromFontData] (or [DafFontMetrics.probe]), or pass them directly:
-/// the baseline is `(1 - (ascent + descent)) / 2 + ascent` in em, the rule for a
-/// line box one em high (typo metrics when USE_TYPO_METRICS is set, else hhea).
+/// the baseline is `(1 - (ascent + descent)) / 2 + ascent` in em, as Chrome places it in a
+/// `line-height: 1` box (typo metrics when USE_TYPO_METRICS is set, else hhea).
 @immutable
 class DafFonts {
   const DafFonts({
@@ -48,14 +48,13 @@ class DafFonts {
   /// Fallback families for characters missing in the main fonts.
   final List<String> fallback;
 
-  /// `size-adjust` of the square font.
   final double squareSizeAdjust;
 
-  /// `size-adjust` of the Rashi and title fonts (1.0 in the format's pages; for a
-  /// host font whose letters run larger or smaller than the default font's).
+  /// CSS `size-adjust` of the Rashi and title fonts (1.0 in the format's pages; for a
+  /// host font whose letters run larger or smaller than the reference font's).
   final double rashiSizeAdjust, titleSizeAdjust;
 
-  /// Baselines from the top of a line box one em high, in em of the font size
+  /// Baselines from the top of a `line-height: 1` box, in em of the CSS font size
   /// (including the font's size adjustment).
   final double squareBaseline, rashiBaseline, titleBaseline;
 
@@ -162,6 +161,7 @@ class DafStyle {
     this.fonts = const DafFonts(),
     this.paper = const Color(0xFFF8F3E7),
     this.ink = const Color(0xFF111111),
+    this.showPageBorder = true,
   });
 
   /// A dark preset.
@@ -171,13 +171,24 @@ class DafStyle {
   final Color paper;
   final Color ink;
 
-  DafStyle copyWith({DafFonts? fonts, Color? paper, Color? ink}) =>
-      DafStyle(fonts: fonts ?? this.fonts, paper: paper ?? this.paper, ink: ink ?? this.ink);
+  /// A subtle boundary around each displayed page; does not affect page geometry.
+  final bool showPageBorder;
+
+  DafStyle copyWith({DafFonts? fonts, Color? paper, Color? ink, bool? showPageBorder}) => DafStyle(
+    fonts: fonts ?? this.fonts,
+    paper: paper ?? this.paper,
+    ink: ink ?? this.ink,
+    showPageBorder: showPageBorder ?? this.showPageBorder,
+  );
 
   @override
   bool operator ==(Object other) =>
-      other is DafStyle && other.fonts == fonts && other.paper == paper && other.ink == ink;
+      other is DafStyle &&
+      other.fonts == fonts &&
+      other.paper == paper &&
+      other.ink == ink &&
+      other.showPageBorder == showPageBorder;
 
   @override
-  int get hashCode => Object.hash(fonts, paper, ink);
+  int get hashCode => Object.hash(fonts, paper, ink, showPageBorder);
 }

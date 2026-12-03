@@ -37,6 +37,7 @@ enum DafScaleSnapshot {
 /// [scaling] turns true when the scale changes and false after [scaleSettleDelay]
 /// without a change.
 class DafViewport extends ChangeNotifier {
+  // A public named parameter initializes the private offset.
   DafViewport({
     this.controller,
     Offset childOffset = Offset.zero,
@@ -96,7 +97,7 @@ class DafViewport extends ChangeNotifier {
     final m = c.value;
     update(
       visibleRect: MatrixUtils.inverseTransformRect(m, Offset.zero & vs).shift(-_childOffset),
-      scale: m.getMaxScaleOnAxis(),
+      scale: math.sqrt(m.storage[0] * m.storage[0] + m.storage[1] * m.storage[1]),
     );
   }
 
@@ -142,6 +143,9 @@ class DafViewport extends ChangeNotifier {
 ///
 /// The widget does not own [page]; whoever prepared it disposes it (see [DafPageCache]).
 class DafPageView extends LeafRenderObjectWidget {
+  /// Display-only paper gap outside the content; leaves text coordinates unchanged.
+  static double borderPaddingFor(double contentWidth) => contentWidth * .015;
+
   const DafPageView({
     super.key,
     required this.page,
@@ -348,6 +352,13 @@ class RenderDafPage extends RenderBox {
 
   Size get _pageSize => Size(size.width, size.width * _page.size.height / _page.size.width);
 
+  Rect _pageFrame(Rect content) =>
+      _page.style.showPageBorder ? content.inflate(DafPageView.borderPaddingFor(content.width)) : content;
+
+  @override
+  Rect get paintBounds =>
+      hasSize ? super.paintBounds.expandToInclude(_pageFrame(Offset.zero & _pageSize)) : super.paintBounds;
+
   @override
   Size computeDryLayout(BoxConstraints constraints) {
     final c = constraints;
@@ -462,6 +473,7 @@ class RenderDafPage extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final full = offset & _pageSize;
+    context.canvas.drawRect(_pageFrame(full), Paint()..color = _page.style.paper);
     _paintedZoomed = _zoomed;
     if (_paintedZoomed) context.setWillChangeHint();
     if (_wantSnapshot) {
@@ -481,11 +493,25 @@ class RenderDafPage extends RenderBox {
         _snapRect.shift(offset),
         Paint()..filterQuality = FilterQuality.low,
       );
+      _paintPageBorder(context.canvas, full);
       return;
     }
     final v = _visibleOnPage();
     final cut = v == null || _area(v) <= 0 ? null : _cutFor(v);
     _cut = cut;
     _page.paintPage(context.canvas, full, visible: cut?.shift(offset));
+    _paintPageBorder(context.canvas, full);
+  }
+
+  void _paintPageBorder(Canvas canvas, Rect full) {
+    if (!_page.style.showPageBorder || full.shortestSide <= 1) return;
+    const width = 0.75;
+    canvas.drawRect(
+      _pageFrame(full).deflate(width / 2),
+      Paint()
+        ..color = _page.style.ink.withValues(alpha: 0.16)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width,
+    );
   }
 }
