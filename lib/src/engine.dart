@@ -175,7 +175,10 @@ ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
   final b = ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: TextDirection.rtl))
     ..pushStyle(p.style(color: color).getTextStyle())
     ..addText(p.text);
-  return b.build()..layout(const ui.ParagraphConstraints(width: double.infinity));
+  final paragraph = b.build()..layout(const ui.ParagraphConstraints(width: double.infinity));
+  // RTL text needs a finite alignment edge when painted. Infinity is only for measuring.
+  paragraph.layout(ui.ParagraphConstraints(width: paragraph.maxIntrinsicWidth));
+  return paragraph;
 }
 
 final _spaceEm = <String, double>{};
