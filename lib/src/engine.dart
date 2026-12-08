@@ -253,6 +253,8 @@ class Engine {
             role = DafFontRole.title;
             w = FontWeight.w400;
             size *= 1.45;
+          case 'rashi':
+            role = DafFontRole.rashi;
         }
       }
       out.add(Piece(r.text, role, w, size, fonts, mark: mark));
