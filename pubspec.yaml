@@ -1,6 +1,6 @@
 name: tzurat_hadaf
 description: "Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data format: model, SQLite reader, layout engine and a page widget."
-version: 0.2.0
+version: 0.3.0
 repository: https://github.com/Otzaria/tzurat_hadaf
 issue_tracker: https://github.com/Otzaria/tzurat_hadaf/issues
 documentation: https://github.com/Otzaria/tzurat_hadaf/blob/main/doc/DAF-FORMAT.md
