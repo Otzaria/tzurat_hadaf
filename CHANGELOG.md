@@ -1,3 +1,9 @@
+## 0.3.0
+
+- New run flag `rashi`: the run is drawn in Rashi script inside a square-script line, as the Rema's gloss in a
+  Shulchan Arukh line. Older readers keep the line's script for it.
+- Raised reference marks are now painted (they were laid out but invisible).
+
 ## 0.2.0
 
 - Add text and source selection with draggable handles.
