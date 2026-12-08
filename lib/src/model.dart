@@ -37,7 +37,7 @@ class DafTextSource {
 
 /// One inline run: text plus the stack of inline tags around it, outer to inner.
 ///
-/// Known flags: `b`, `lead`, `small`, `mk`, `cap`. Unknown flags are kept and ignored
+/// Known flags: `b`, `lead`, `small`, `mk`, `cap`, `rashi`. Unknown flags are kept and ignored
 /// by the renderer.
 class DafRun {
   const DafRun(this.text, this.flags, [this.source]);

@@ -48,6 +48,31 @@ void main() {
     }
   });
 
+  test('a rashi run in a square line uses Rashi script at the line size', () {
+    final page = sample(['line', 'g'], flags: ['rashi']);
+    final piece = Engine(page, 1000, const DafFonts()).pieces(page.elements.single, 15).single;
+    expect(piece.role, DafFontRole.rashi);
+    expect(piece.emSize, 15);
+    expect(piece.weight, FontWeight.w400);
+  });
+
+  test('a bold rashi run keeps Rashi script and gains weight', () {
+    final page = sample(['line', 'g'], flags: ['rashi', 'b']);
+    final piece = Engine(page, 1000, const DafFonts()).pieces(page.elements.single, 15).single;
+    expect(piece.role, DafFontRole.rashi);
+    expect(piece.weight, FontWeight.w700);
+  });
+
+  test('in a commentary line the innermost of b and rashi sets the script', () {
+    DafFontRole role(List<String> flags) {
+      final page = sample(['line', 't'], flags: flags);
+      return Engine(page, 1000, const DafFonts()).pieces(page.elements.single, 15).single.role;
+    }
+
+    expect(role(['b', 'rashi']), DafFontRole.rashi);
+    expect(role(['rashi', 'b']), DafFontRole.square);
+  });
+
   test('chapter endings retain body size despite commentary bold or lead flags', () {
     final page = sample(['line', 't', 'special'], flags: ['b', 'lead']);
     final piece = Engine(page, 1000, const DafFonts()).pieces(page.elements.single, 15).single;

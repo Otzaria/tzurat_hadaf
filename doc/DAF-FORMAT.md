@@ -110,7 +110,9 @@ An element is one positioned line, heading or header of the page. Elements are i
   | `small` | small text |
   | `mk` | raised reference mark |
   | `cap` | large initial |
+  | `rashi` | Rashi script inside a square-script line (the Rema's gloss in a Shulchan Arukh line) |
 
+  When `rashi` is combined with `b`, `lead` or `cap`, the innermost of them sets the script.
   A reader keeps flags it does not know and draws the text as if they were absent.
 - **Coordinates for readers:** positions are in percent of the page; a display program chooses its own pixel
   units (the Flutter package lays out at a width of 1000 logical pixels and scales).
