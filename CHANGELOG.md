@@ -1,3 +1,13 @@
+## 0.5.0
+
+- New optional page key `fonts` (`DafPage.fonts`): the font a page was laid out with for a role (`square`,
+  `rashi`, `title`), by name. The host lists the fonts it has under those names in `DafStyle.faces` (`DafFace`:
+  family, baseline, size adjustment; `DafFace.fromMetrics` reads the baseline from the font file). A page is
+  drawn with the named faces the host has (`DafStyle.fontsFor`); a role it does not name, or names with a font
+  the host lacks, keeps `DafStyle.fonts`. `DafStyle.missingFaces` lists the names a host lacks.
+- `DafFonts.withFace` puts a face in one role.
+- Pages without `fonts` lay out exactly as in 0.4.0: they get `DafStyle.fonts` itself.
+
 ## 0.4.0
 
 - New optional page key `stretch` (`DafPage.stretch`, default 1: off). On a page that sets it, a justified line
