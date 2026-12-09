@@ -12,8 +12,8 @@ const double _kMgGap = 1.25;
 /// before its letters are squeezed, as a share of the font's space.
 const double _kMinSpace = 0.6;
 
-/// The most a justified line that is narrower than its target stretches its letters, as a factor of
-/// the line's usual width; the rest of the gap goes to the word spaces.
+/// The cap of a page's `stretch` ([DafPage.stretch]): the most a justified line narrower than its
+/// target stretches its letters before its word spaces take the rest.
 const double kDafMaxLetterStretch = 1.05;
 
 /// Lines whose letters are squeezed below this factor of their usual width are reported in
@@ -211,8 +211,11 @@ ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
 final _spaceEm = <String, double>{};
 
 class Engine {
-  Engine(this.page, this.width, this.fonts);
+  Engine(this.page, this.width, this.fonts) : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch);
   final DafPage page;
+
+  /// The page's `stretch`, between 1 and [kDafMaxLetterStretch].
+  final double maxStretch;
   final double width;
   final DafFonts fonts;
   final stats = <String, num>{};
@@ -469,6 +472,7 @@ class Engine {
       }
       final f0 = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
       var f = f0;
+      var filled = false;
       var fits = !(nat * f > target);
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
         // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
@@ -485,13 +489,19 @@ class Engine {
         f = target / nat;
         _overflow++;
       } else if (spaces > 0 && nat * f < target) {
-        // stretches its letters a little before it widens the word spaces
-        f = math.min(f * kDafMaxLetterStretch, target / nat);
-        _stretched++;
+        // letters stretch by up to the page's stretch before the spaces widen; scaleX never exceeds
+        // max(f0, stretch), so a line whose df is already above 1 is not stretched further
+        final cap = math.min(f * maxStretch, math.max(f0, maxStretch));
+        final g = math.min(cap, target / nat);
+        if (g > f * (1 + 1e-3)) {
+          f = g;
+          filled = g == target / nat;
+          _stretched++;
+        }
       }
       if (f < f0) _checkFloor(index, f, f0);
       final boxW = target / f;
-      final ws = spaces > 0 ? (boxW - nat) / spaces : 0.0;
+      final ws = spaces > 0 && !filled ? (boxW - nat) / spaces : 0.0;
       items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f));
     } else if (el.isHead || el.isHeader) {
       var fs = cssFs;
