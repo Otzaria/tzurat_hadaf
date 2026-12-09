@@ -137,6 +137,7 @@ class DafPage {
     required this.boldEm,
     required this.leadEm,
     required this.elements,
+    this.stretch = 1,
     this.sources = const [],
     this.sourceDetails = const [],
   });
@@ -149,6 +150,10 @@ class DafPage {
   final double width, height;
   final double boldEm, leadEm;
   final List<DafElement> elements;
+
+  /// Optional `stretch`: the most a justified line narrower than its target may stretch its letters
+  /// before its word spaces widen (1: never, the default). Capped at `kDafMaxLetterStretch`.
+  final double stretch;
 
   /// Optional `srcs`: the Otzaria refs ([DafRunSource.sourceIndex] points here).
   final List<String> sources;
@@ -164,6 +169,8 @@ class DafPage {
     final els = j['els'];
     if (els is! List) throw DafFormatException('page: "els" must be an array');
     final srcs = j['srcs'];
+    final stretch = _optNum(j, 'stretch', 'page') ?? 1;
+    if (!stretch.isFinite) throw DafFormatException('page: "stretch" must be finite');
     final w = _num(j, 'w', 'page'), h = _num(j, 'h', 'page');
     if (!(w > 0) || !(h > 0) || !w.isFinite || !h.isFinite) {
       throw DafFormatException('page: "w" and "h" must be positive');
@@ -176,6 +183,7 @@ class DafPage {
       boldEm: _num(j, 'boldEm', 'page'),
       leadEm: _num(j, 'leadEm', 'page'),
       elements: [for (var i = 0; i < els.length; i++) _element(els[i], i)],
+      stretch: stretch,
       sources: srcs is List
           ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']
           : const [],
