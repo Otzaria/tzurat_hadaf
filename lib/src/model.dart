@@ -138,9 +138,13 @@ class DafPage {
     required this.leadEm,
     required this.elements,
     this.stretch = 1,
+    this.fonts = const {},
     this.sources = const [],
     this.sourceDetails = const [],
   });
+
+  /// The role names a page's `fonts` may name: `square`, `rashi` and `title` (see `DafFontRole`).
+  static const fontRoles = {'square', 'rashi', 'title'};
 
   final String tract;
 
@@ -154,6 +158,11 @@ class DafPage {
   /// Optional `stretch`: the most a justified line narrower than its target may stretch its letters
   /// before its word spaces widen (1: never, the default). Capped at `kDafMaxLetterStretch`.
   final double stretch;
+
+  /// Optional `fonts`: the font the page was laid out with for a role, by role name (`square`, `rashi`,
+  /// `title`) to a font name. A role it leaves out uses the host's font. The host draws a named font only
+  /// when it has it (`DafStyle.faces`); a page whose font the host lacks is drawn with the host's font.
+  final Map<String, String> fonts;
 
   /// Optional `srcs`: the Otzaria refs ([DafRunSource.sourceIndex] points here).
   final List<String> sources;
@@ -184,6 +193,7 @@ class DafPage {
       leadEm: _num(j, 'leadEm', 'page'),
       elements: [for (var i = 0; i < els.length; i++) _element(els[i], i)],
       stretch: stretch,
+      fonts: _fonts(j['fonts']),
       sources: srcs is List
           ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']
           : const [],
@@ -212,6 +222,21 @@ class DafPage {
       throw DafFormatException('page JSON must be an object');
     }
     return DafPage.fromJson(j);
+  }
+
+  /// Role names it does not know are skipped, like unknown page keys: an older reader draws such a role
+  /// with the host's font.
+  static Map<String, String> _fonts(Object? f) {
+    if (f == null) return const {};
+    if (f is! Map<String, dynamic>) throw DafFormatException('page: "fonts" must be an object');
+    final fonts = <String, String>{};
+    for (final MapEntry(:key, :value) in f.entries) {
+      if (value is! String || value.isEmpty) {
+        throw DafFormatException('page: fonts["$key"] must be a non-empty string');
+      }
+      if (fontRoles.contains(key)) fonts[key] = value;
+    }
+    return Map.unmodifiable(fonts);
   }
 
   static DafElement _element(Object? e, int i) {

@@ -467,7 +467,7 @@ const int kDafBytesPerParagraph = 28 * 1024;
 
 /// Decides a page's layout in short slices (package-internal; used by the cache).
 class LayoutJob {
-  LayoutJob(this.page, this.style, double layoutWidth) : _e = Engine(page, layoutWidth, style.fonts);
+  LayoutJob(this.page, this.style, double layoutWidth) : _e = Engine(page, layoutWidth, style.fontsFor(page));
   final DafPage page;
   final DafStyle style;
   final Engine _e;
@@ -503,7 +503,7 @@ class DafLayout {
   DafLayout._(this.page, this.style, this._l);
 
   factory DafLayout.decide(DafPage page, {DafStyle style = const DafStyle(), double layoutWidth = kDafLayoutWidth}) =>
-      DafLayout._(page, style, Engine(page, layoutWidth, style.fonts).layout());
+      DafLayout._(page, style, Engine(page, layoutWidth, style.fontsFor(page)).layout());
 
   final DafPage page;
   final DafStyle style;

@@ -83,6 +83,26 @@ flutter:
       fonts: [{asset: assets/fonts/FrankRuhlLibre.ttf}]
 ```
 
+### Fonts a page names
+
+A content generator that lays out its pages with other fonts names them in the page key `fonts`, role by role
+(`{"square": "Romm Vilna", "rashi": "Mekorot-Regular"}`). The names are the generator's and the host's to agree
+on; the package does not interpret them. The host lists the fonts it has under those names in `DafStyle.faces`,
+each a `DafFace` with its registered family and its baseline (from the font file, with `DafFace.fromMetrics`):
+
+```dart
+final style = DafStyle(
+  faces: {
+    'Romm Vilna': DafFace.fromMetrics('RommVilna', DafFontMetrics.fromFontData(rommBytes)),
+  },
+);
+```
+
+A page is drawn with the faces it names that the host has (`DafStyle.fontsFor(page)`); a role it does not name,
+or names with a font the host lacks, keeps `DafStyle.fonts`. Such a page may not keep its measured line widths:
+`DafStyle.missingFaces(page)` lists the missing names, so the host can decline the page or warn instead.
+A page without `fonts` lays out exactly as before.
+
 ## Usage
 
 ```dart
