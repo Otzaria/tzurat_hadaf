@@ -1,3 +1,17 @@
+## 0.4.0
+
+- New optional page key `stretch` (`DafPage.stretch`, default 1: off). On a page that sets it, a justified line
+  narrower than its target first stretches its letters by up to that factor of its usual width (the per-kind
+  `df` squeeze, else 1), and only the rest goes to the word spaces, so lines with few words have smaller gaps.
+  The value is capped at `kDafMaxLetterStretch` (1.05), and a line's scaleX never exceeds max(`df` squeeze,
+  `stretch`). Pages without the key lay out exactly as in 0.3.0. Lines that are not justified (ragged, single,
+  centered, drop words, explicit left/right/center, loose margin lines, headings) and justified lines without
+  spaces never stretch.
+- `DafLayout.squeezedLines` (`DafSqueezedLine`) lists the lines whose letters are squeezed below
+  `kDafSqueezeFloor` (0.92) of their usual width, so a content generator can find bad line breaks. The floor
+  is a report, not a limit: such lines are still squeezed to fit their target, as before.
+- `DafLayout.stats` has `stretched` and `belowFloor` counters.
+
 ## 0.3.0
 
 - New run flag `rashi`: the run is drawn in Rashi script inside a square-script line, as the Rema's gloss in a
