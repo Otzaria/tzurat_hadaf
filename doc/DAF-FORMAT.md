@@ -66,8 +66,14 @@ compression it does not know.
   its letters horizontally before its word spaces widen, as a factor of the line's usual width (for example
   `1.05`). `1.0` or absent: lines are filled with word spacing only. A display program may cap it (the Flutter
   package caps it at 1.05).
+- **`fonts`** (optional object): the fonts the page was laid out with, by role: `square`, `rashi` and `title`,
+  each to a font name (a non-empty string), for example `{"square": "Romm Vilna", "rashi": "Mekorot-Regular"}`.
+  The names are agreed between the generator and the display program. A role left out uses the display
+  program's font. A display program draws a named font only if it has that font, and otherwise uses its own
+  font for the role (the lines may then not keep their measured widths). Role names a reader does not know
+  are ignored; a value that is not a non-empty string makes the page invalid.
 - **Required page keys:** `v`, `tract`, `page`, `w`, `h`, `boldEm`, `leadEm`, `els` (`els` may be empty: two
-  pages of the Shas are blank). `srcs` is optional. A reader refuses a page whose `v` is not an integer it knows.
+  pages of the Shas are blank). `srcs`, `stretch` and `fonts` are optional. A reader refuses a page whose `v` is not an integer it knows.
 
 ### Element
 

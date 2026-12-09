@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 
 import 'metrics.dart';
+import 'model.dart';
 
 /// The three typefaces of a Vilna page.
 enum DafFontRole {
@@ -74,6 +75,17 @@ class DafFonts {
     DafFontRole.square => squareSizeAdjust,
     DafFontRole.rashi => rashiSizeAdjust,
     DafFontRole.title => titleSizeAdjust,
+  };
+
+  /// These fonts with [face] in [role]: its family, baseline and size adjustment.
+  DafFonts withFace(DafFontRole role, DafFace face) => switch (role) {
+    DafFontRole.square => copyWith(
+      square: face.family,
+      squareBaseline: face.baseline,
+      squareSizeAdjust: face.sizeAdjust,
+    ),
+    DafFontRole.rashi => copyWith(rashi: face.family, rashiBaseline: face.baseline, rashiSizeAdjust: face.sizeAdjust),
+    DafFontRole.title => copyWith(title: face.family, titleBaseline: face.baseline, titleSizeAdjust: face.sizeAdjust),
   };
 
   DafFonts copyWith({
@@ -153,12 +165,43 @@ class DafFonts {
   );
 }
 
+/// A font the host has registered, under the name pages use for it in `fonts` ([DafPage.fonts]).
+///
+/// [baseline] is in em of the CSS font size, from the top of a `line-height: 1` box, with [sizeAdjust]
+/// included; [DafFace.fromMetrics] derives it from the font file.
+@immutable
+class DafFace {
+  const DafFace(this.family, {required this.baseline, this.sizeAdjust = 1.0});
+
+  /// The face of the registered [family] with the baseline of [metrics].
+  factory DafFace.fromMetrics(String family, DafFontMetrics metrics, {double sizeAdjust = 1.0}) => DafFace(
+    family,
+    baseline: metrics.baseline(sizeAdjust: sizeAdjust),
+    sizeAdjust: sizeAdjust,
+  );
+
+  /// The registered family; for the square role it needs weights 400 and 700.
+  final String family;
+  final double baseline;
+
+  /// CSS `size-adjust` of the font.
+  final double sizeAdjust;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DafFace && other.family == family && other.baseline == baseline && other.sizeAdjust == sizeAdjust;
+
+  @override
+  int get hashCode => Object.hash(family, baseline, sizeAdjust);
+}
+
 /// How a page looks: fonts and colors. Use a dark [paper] and light [ink] for dark mode;
 /// the page is vector text, so nothing is inverted.
 @immutable
 class DafStyle {
   const DafStyle({
     this.fonts = const DafFonts(),
+    this.faces = const {},
     this.paper = const Color(0xFFF8F3E7),
     this.ink = const Color(0xFF111111),
     this.showPageBorder = true,
@@ -168,27 +211,60 @@ class DafStyle {
   static const dark = DafStyle(paper: Color(0xFF1E1D1A), ink: Color(0xFFE6E1D3));
 
   final DafFonts fonts;
+
+  /// The fonts the host has, by the name a page's `fonts` uses ([DafPage.fonts]). A page that names one
+  /// of them for a role is drawn with it; a role the page does not name, or names with a font missing
+  /// here, uses [fonts].
+  final Map<String, DafFace> faces;
+
   final Color paper;
   final Color ink;
 
   /// A subtle boundary around each displayed page; does not affect page geometry.
   final bool showPageBorder;
 
-  DafStyle copyWith({DafFonts? fonts, Color? paper, Color? ink, bool? showPageBorder}) => DafStyle(
-    fonts: fonts ?? this.fonts,
-    paper: paper ?? this.paper,
-    ink: ink ?? this.ink,
-    showPageBorder: showPageBorder ?? this.showPageBorder,
-  );
+  /// The fonts [page] is drawn with: [fonts], with each role the page names in `fonts` replaced by
+  /// that face of [faces] when the host has it. A page without `fonts` gets [fonts] itself.
+  DafFonts fontsFor(DafPage page) {
+    var result = fonts;
+    for (final role in DafFontRole.values) {
+      final face = faces[page.fonts[role.name]];
+      if (face != null) result = result.withFace(role, face);
+    }
+    return result;
+  }
+
+  /// The font names [page] asks for that [faces] does not have. Those roles are drawn with [fonts], so
+  /// the page's lines may not keep their measured widths; a host can decline such a page instead.
+  Set<String> missingFaces(DafPage page) => {
+    for (final name in page.fonts.values)
+      if (!faces.containsKey(name)) name,
+  };
+
+  DafStyle copyWith({DafFonts? fonts, Map<String, DafFace>? faces, Color? paper, Color? ink, bool? showPageBorder}) =>
+      DafStyle(
+        fonts: fonts ?? this.fonts,
+        faces: faces ?? this.faces,
+        paper: paper ?? this.paper,
+        ink: ink ?? this.ink,
+        showPageBorder: showPageBorder ?? this.showPageBorder,
+      );
 
   @override
   bool operator ==(Object other) =>
       other is DafStyle &&
       other.fonts == fonts &&
+      mapEquals(other.faces, faces) &&
       other.paper == paper &&
       other.ink == ink &&
       other.showPageBorder == showPageBorder;
 
   @override
-  int get hashCode => Object.hash(fonts, paper, ink, showPageBorder);
+  int get hashCode => Object.hash(
+    fonts,
+    Object.hashAllUnordered(faces.entries.map((e) => Object.hash(e.key, e.value))),
+    paper,
+    ink,
+    showPageBorder,
+  );
 }
