@@ -71,6 +71,12 @@ compression it does not know.
   its letters horizontally before its word spaces widen, as a factor of the line's usual width (for example
   `1.05`). `1.0` or absent: lines are filled with word spacing only. A display program may cap it (the Flutter
   package caps it at 1.05).
+- **`track`** (optional number, default `0.0`): the most letter spacing, in em of each run's font size, a
+  justified line narrower than its target may add between the letters of a word, before its letters stretch
+  (`stretch`) and its word spaces widen (for example `0.04`). Only Hebrew letters without marks that follow
+  another letter of the same word are spaced, so marks stay on their letters and no spacing is added at the
+  ends of a line. `0.0` or absent: no letter spacing. A display program may cap it (the Flutter package clamps it
+  to 0–0.08).
 - **`fonts`** (optional object): the fonts the page was laid out with, by role: `square`, `rashi` and `title`,
   each to a font name (a non-empty string), for example `{"square": "Romm Vilna", "rashi": "Mekorot-Regular"}`.
   The names are agreed between the generator and the display program. A role left out uses the display
@@ -78,7 +84,7 @@ compression it does not know.
   font for the role (the lines may then not keep their measured widths). Role names a reader does not know
   are ignored; a value that is not a non-empty string makes the page invalid.
 - **Required page keys:** `v`, `tract`, `page`, `w`, `h`, `boldEm`, `leadEm`, `els` (`els` may be empty: two
-  pages of the Shas are blank). `srcs`, `stretch` and `fonts` are optional. A reader refuses a page whose `v` is not an integer it knows.
+  pages of the Shas are blank). `srcs`, `stretch`, `rashiEm`, `track` and `fonts` are optional. A reader refuses a page whose `v` is not an integer it knows.
 
 ### Element
 
@@ -106,7 +112,7 @@ An element is one positioned line, heading or header of the page. Elements are i
 
 - Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
 - Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
-  `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
+  `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm`/`track` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
   and `db` are integers.
 - Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
   `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`. A reader ignores tokens it does not know.

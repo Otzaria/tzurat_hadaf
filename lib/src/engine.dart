@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:characters/characters.dart';
 import 'package:flutter/painting.dart';
 
 import 'model.dart';
@@ -22,6 +23,10 @@ const double kDafSqueezeFloor = 0.92;
 
 /// The smallest `rashiEm` the engine applies; a page's value is clamped to [kDafMinRashiEm, 1].
 const double kDafMinRashiEm = 0.5;
+
+/// The cap of a page's `track` ([DafPage.track]), in em: the most letter spacing a justified line adds
+/// between the letters of a word.
+const double kDafMaxTrack = 0.08;
 
 /// A line whose letters were squeezed below [kDafSqueezeFloor] (see `DafLayout.squeezedLines`).
 class DafSqueezedLine {
@@ -65,7 +70,7 @@ class Piece {
 
   /// [spaceExtra] is the justification added to every space. Flutter's wordSpacing drops
   /// spaces next to a font change, so the extra goes on runs that hold only spaces, as
-  /// letterSpacing.
+  /// letterSpacing. Tracking uses the same letterSpacing on single letters.
   TextStyle style({double spaceExtra = 0, Color color = const Color(0xFF111111)}) => TextStyle(
     fontFamily: family,
     fontFamilyFallback: fonts.fallback,
@@ -86,6 +91,42 @@ class Piece {
   static final _spaceRe = RegExp(r' +|[^ ]+');
 }
 
+/// The pieces' text cut for tracking: per piece, segments `(text, tracked)`. A tracked segment is a Hebrew
+/// letter without marks that follows another one of the same word. In right-to-left text Flutter puts a
+/// cluster's letterSpacing on its right, between the two letters, but spreads it over a cluster's glyphs, and
+/// a font may join a letter and its marks into one cluster: letters with marks are never tracked.
+List<List<(String, bool)>> trackSegments(List<Piece> ps) {
+  final out = [for (final _ in ps) <(String, bool)>[]];
+  var prev = false;
+  for (var i = 0; i < ps.length; i++) {
+    if (ps[i].mark) {
+      prev = false;
+      continue;
+    }
+    for (final g in ps[i].text.characters) {
+      final hebrew = _isHebrewLetter(g.runes.first);
+      out[i].add((g, hebrew && prev && g.length == 1));
+      prev = hebrew;
+    }
+  }
+  return out;
+}
+
+/// Hebrew letters (with the maqaf, geresh and gershayim) and the Hebrew presentation forms.
+bool _isHebrewLetter(int c) => (c >= 0x05D0 && c <= 0x05F4) || c == 0x05BE || (c >= 0xFB1D && c <= 0xFB4F);
+
+/// The letter spacing [trackSegments] adds at 1 em of tracking: the sum of the tracked letters' em sizes.
+double trackEm(List<Piece> ps) {
+  final segs = trackSegments(ps);
+  var em = 0.0;
+  for (var i = 0; i < ps.length; i++) {
+    for (final (_, tracked) in segs[i]) {
+      if (tracked) em += ps[i].emSize;
+    }
+  }
+  return em;
+}
+
 enum Place { right, center, left }
 
 class Item {
@@ -104,6 +145,7 @@ class Item {
     required this.baseline,
     required this.top,
     required this.height,
+    this.track = 0,
     this.frame,
   });
 
@@ -118,6 +160,9 @@ class Item {
   final double contentW; // laid out content width incl. word spacing
   final Place align;
   final double wordSpacing; // extra px per space
+
+  /// Letter spacing in em of each piece's size, at each letter [trackSegments] marks.
+  final double track;
   final double scaleX;
   final double baseline; // y of the alphabetic baseline
   final double top, height; // the element box, page px
@@ -141,17 +186,21 @@ class PageLayout {
   double get height => width * page.aspect;
 }
 
-/// Builds a single-line ui.Paragraph for [pieces]. Marks become placeholders.
+/// Builds a single-line ui.Paragraph for [pieces]. Marks become placeholders. [track] is the letter
+/// spacing in em ([Item.track]).
 ui.Paragraph buildLineParagraph(
   List<Piece> pieces,
   double wordSpacing, {
   required double width,
+  double track = 0,
   Color color = const Color(0xFF111111),
 }) {
   final b = ui.ParagraphBuilder(
     ui.ParagraphStyle(textDirection: TextDirection.rtl, textAlign: TextAlign.right, maxLines: null),
   );
-  for (final p in pieces) {
+  final segs = track > 0 ? trackSegments(pieces) : null;
+  for (var i = 0; i < pieces.length; i++) {
+    final p = pieces[i];
     if (p.mark) {
       final w = measurePiece(p) + p.gapLeft;
       b.addPlaceholder(
@@ -161,6 +210,8 @@ ui.Paragraph buildLineParagraph(
         baseline: TextBaseline.alphabetic,
         baselineOffset: p.fontSize * 0.8,
       );
+    } else if (segs != null) {
+      _addTracked(b, p, segs[i], wordSpacing, track * p.emSize, color);
     } else if (wordSpacing == 0) {
       b.pushStyle(p.style(color: color).getTextStyle());
       b.addText(p.text);
@@ -176,6 +227,36 @@ ui.Paragraph buildLineParagraph(
   final para = b.build();
   para.layout(ui.ParagraphConstraints(width: width));
   return para;
+}
+
+/// Adds [p] with [letter] px after its tracked letters and [wordSpacing] px after each space.
+void _addTracked(
+  ui.ParagraphBuilder b,
+  Piece p,
+  List<(String, bool)> segs,
+  double wordSpacing,
+  double letter,
+  Color color,
+) {
+  final text = StringBuffer();
+  var extra = 0.0;
+  void flush() {
+    if (text.isEmpty) return;
+    b.pushStyle(p.style(spaceExtra: extra, color: color).getTextStyle());
+    b.addText(text.toString());
+    b.pop();
+    text.clear();
+  }
+
+  for (final (t, tracked) in segs) {
+    final e = tracked ? letter : (t == ' ' ? wordSpacing : 0.0);
+    if (e != extra) {
+      flush();
+      extra = e;
+    }
+    text.write(t);
+  }
+  flush();
 }
 
 final _markWidths = <String, double>{};
@@ -216,6 +297,7 @@ final _spaceEm = <String, double>{};
 class Engine {
   Engine(this.page, this.width, this.fonts)
     : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch),
+      maxTrack = page.track.clamp(0.0, kDafMaxTrack),
       rashiScale = page.rashiEm.clamp(kDafMinRashiEm, 1.0);
   final DafPage page;
 
@@ -224,6 +306,9 @@ class Engine {
 
   /// The page's `stretch`, between 1 and [kDafMaxLetterStretch].
   final double maxStretch;
+
+  /// The page's `track`, between 0 and [kDafMaxTrack].
+  final double maxTrack;
   final double width;
   final DafFonts fonts;
   final stats = <String, num>{};
@@ -356,7 +441,7 @@ class Engine {
   Map<String, double>? _med;
   final _items = <Item>[];
   final _squeezed = <DafSqueezedLine>[];
-  var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _stretched = 0, _us = 0;
+  var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _stretched = 0, _tracked = 0, _us = 0;
   PageLayout? _result;
 
   /// The finished layout (after [layoutSome] returned true).
@@ -390,6 +475,7 @@ class Engine {
     stats['mgLoose'] = _loose;
     stats['narrowed'] = _narrowed;
     stats['stretched'] = _stretched;
+    stats['tracked'] = _tracked;
     stats['belowFloor'] = _squeezed.length;
     stats['decideUs'] = _us;
     _result = PageLayout(page, width, _items, stats, List.unmodifiable(_squeezed));
@@ -415,23 +501,30 @@ class Engine {
       final baseline = dropword
           ? top + (h - cssFs) / 2 + fonts.baseline(role) * cssFs
           : top + fonts.baseline(role) * cssFs;
-      Item mk({required double boxW, required double contentW, required Place align, double ws = 0, double sx = 1}) =>
-          Item(
-            index: index,
-            el: el,
-            pieces: ps,
-            baseRole: role,
-            baseSize: cssFs,
-            anchorRight: right,
-            boxW: boxW,
-            contentW: contentW,
-            align: align,
-            wordSpacing: ws,
-            scaleX: sx,
-            baseline: baseline,
-            top: top,
-            height: h,
-          );
+      Item mk({
+        required double boxW,
+        required double contentW,
+        required Place align,
+        double ws = 0,
+        double sx = 1,
+        double tr = 0,
+      }) => Item(
+        index: index,
+        el: el,
+        pieces: ps,
+        baseRole: role,
+        baseSize: cssFs,
+        anchorRight: right,
+        boxW: boxW,
+        contentW: contentW,
+        align: align,
+        wordSpacing: ws,
+        scaleX: sx,
+        baseline: baseline,
+        top: top,
+        height: h,
+        track: tr,
+      );
       final explicitAlign = switch (el.textAlign) {
         'left' => Place.left,
         'right' => Place.right,
@@ -488,6 +581,7 @@ class Engine {
       final f0 = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
       var f = f0;
       var filled = false;
+      var width = nat, tr = 0.0;
       var fits = !(nat * f > target);
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
         // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
@@ -504,20 +598,28 @@ class Engine {
         f = target / nat;
         _overflow++;
       } else if (spaces > 0 && nat * f < target) {
-        // letters stretch by up to the page's stretch before the spaces widen; scaleX never exceeds
-        // max(f0, stretch), so a line whose df is already above 1 is not stretched further
+        // tracking up to the page's track, then the stretch, then the word spaces
+        final em = maxTrack > 0 ? trackEm(ps) : 0.0;
+        if (em > 0) {
+          final need = (target / f - nat) / em;
+          tr = math.min(maxTrack, need);
+          filled = tr == need;
+          width = nat + tr * em;
+          _tracked++;
+        }
+        // scaleX never exceeds max(f0, stretch), so a line whose df is already above 1 is not stretched further
         final cap = math.min(f * maxStretch, math.max(f0, maxStretch));
-        final g = math.min(cap, target / nat);
-        if (g > f * (1 + 1e-3)) {
+        final g = math.min(cap, target / width);
+        if (!filled && g > f * (1 + 1e-3)) {
           f = g;
-          filled = g == target / nat;
+          filled = g == target / width;
           _stretched++;
         }
       }
       if (f < f0) _checkFloor(index, f, f0);
       final boxW = target / f;
-      final ws = spaces > 0 && !filled ? (boxW - nat) / spaces : 0.0;
-      items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f));
+      final ws = spaces > 0 && !filled ? (boxW - width) / spaces : 0.0;
+      items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f, tr: tr));
     } else if (el.isHead || el.isHeader) {
       var fs = cssFs;
       var ps = pieces(el, fs);

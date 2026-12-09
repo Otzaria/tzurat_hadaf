@@ -184,7 +184,11 @@ prepared.dispose();
   max(`df` squeeze, `stretch`), and the word spaces take the rest; without `stretch` justification uses word
   spacing only; on a page with a `rashiEm` below 1 (`DafPage.rashiEm`, clamped to `kDafMinRashiEm` = 0.5–1),
   the `rashi` runs of a square-script line, other than `small`, `mk` and `cap` runs, are measured and drawn at
-  that factor of the line's size; centered/single/drop-word/ragged lines; loose margin lines, justified up to
+  that factor of the line's size; on a page with a `track` above 0 (`DafPage.track`, clamped to 0–`kDafMaxTrack`
+  = 0.08 em), a justified line narrower than its target first adds letter spacing between the letters of each
+  word, up to that many em of each run's size, then stretches its letters (`stretch`), and the word spaces take
+  the rest; only Hebrew letters without marks that follow a letter of the same word are spaced, so nikud and
+  ta'amim stay on their letters; centered/single/drop-word/ragged lines; loose margin lines, justified up to
   a word gap of 1.25 em and right-aligned beyond it; heading fit).
 - `DafLayout.squeezedLines`: the lines squeezed below `kDafSqueezeFloor` (0.92) of their usual width
   (`DafSqueezedLine`: element, scaleX, squeeze), for finding line breaks in the data that need fixing.
