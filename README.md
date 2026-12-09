@@ -158,8 +158,13 @@ prepared.dispose();
 **Layout and painting**
 - `DafLayout.decide(page, {style, layoutWidth})`: the font-dependent decisions (per-kind squeeze from
   the median `df` clamped to 0.85–1.1; a Rashi-script line that does not fit first narrows its word
-  spaces, down to 0.6 of the font's space, and only then is squeezed; centered/single/drop-word/ragged
-  lines; loose margin lines, justified up to a word gap of 1.25 em and right-aligned beyond it; heading fit).
+  spaces, down to 0.6 of the font's space, and only then is squeezed; a justified line narrower than its
+  target first stretches its letters, up to `kDafMaxLetterStretch` (1.05) of its usual width, and the word
+  spaces take the rest; centered/single/drop-word/ragged lines; loose margin lines, justified up to a word
+  gap of 1.25 em and right-aligned beyond it; heading fit).
+- `DafLayout.squeezedLines`: the lines squeezed below `kDafSqueezeFloor` (0.92) of their usual width
+  (`DafSqueezedLine`: element, scaleX, squeeze), for finding line breaks in the data that need fixing.
+  The floor does not limit the squeeze: a line always stays inside its target width.
 - `DafPreparedPage.fromLayout(layout)` / `DafPreparedPage.prepare(page, {style, layoutWidth})`:
   one `ui.Paragraph` per element. Must run on the UI isolate; do it outside the frame (the cache
   does). Call `dispose()` when done.
