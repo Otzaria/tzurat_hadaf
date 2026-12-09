@@ -1,4 +1,5 @@
 // natural widths, per-kind squeeze, justification, loose margin lines, heading fit.
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
@@ -10,6 +11,31 @@ const double _kMgGap = 1.25;
 
 /// before its letters are squeezed, as a share of the font's space.
 const double _kMinSpace = 0.6;
+
+/// The most a justified line that is narrower than its target stretches its letters, as a factor of
+/// the line's usual width; the rest of the gap goes to the word spaces.
+const double kDafMaxLetterStretch = 1.05;
+
+/// Lines whose letters are squeezed below this factor of their usual width are reported in
+/// `DafLayout.squeezedLines`. It does not limit the squeeze: a line never overflows its target.
+const double kDafSqueezeFloor = 0.92;
+
+/// A line whose letters were squeezed below [kDafSqueezeFloor] (see `DafLayout.squeezedLines`).
+class DafSqueezedLine {
+  const DafSqueezedLine(this.element, this.scaleX, this.squeeze);
+
+  /// Index of the element in [DafPage.elements].
+  final int element;
+
+  /// The horizontal scale the line is drawn at.
+  final double scaleX;
+
+  /// [scaleX] relative to the line's usual scale (the per-kind squeeze of its `df`, else 1).
+  final double squeeze;
+
+  @override
+  String toString() => 'DafSqueezedLine(element: $element, scaleX: $scaleX, squeeze: $squeeze)';
+}
 
 /// A piece of inline content (one run) with its resolved style.
 class Piece {
@@ -103,11 +129,12 @@ class Item {
 }
 
 class PageLayout {
-  PageLayout(this.page, this.width, this.items, this.stats);
+  PageLayout(this.page, this.width, this.items, this.stats, [this.squeezed = const []]);
   final DafPage page;
   final double width;
   final List<Item> items;
   final Map<String, num> stats;
+  final List<DafSqueezedLine> squeezed;
   double get height => width * page.aspect;
 }
 
@@ -298,6 +325,10 @@ class Engine {
     return n;
   }
 
+  void _checkFloor(int index, double scaleX, double usual) {
+    if (scaleX / usual < kDafSqueezeFloor) _squeezed.add(DafSqueezedLine(index, scaleX, scaleX / usual));
+  }
+
   /// Lays out the whole page in one go.
   PageLayout layout() {
     while (!layoutSome(null)) {}
@@ -306,7 +337,8 @@ class Engine {
 
   Map<String, double>? _med;
   final _items = <Item>[];
-  var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _us = 0;
+  final _squeezed = <DafSqueezedLine>[];
+  var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _stretched = 0, _us = 0;
   PageLayout? _result;
 
   /// The finished layout (after [layoutSome] returned true).
@@ -339,8 +371,10 @@ class Engine {
     stats['overflow'] = _overflow;
     stats['mgLoose'] = _loose;
     stats['narrowed'] = _narrowed;
+    stats['stretched'] = _stretched;
+    stats['belowFloor'] = _squeezed.length;
     stats['decideUs'] = _us;
-    _result = PageLayout(page, width, _items, stats);
+    _result = PageLayout(page, width, _items, stats, List.unmodifiable(_squeezed));
     return true;
   }
 
@@ -402,6 +436,7 @@ class Engine {
       if (free) {
         if (nat > target + 1) {
           _overflow++;
+          _checkFloor(index, target / nat, 1);
           items.add(mk(boxW: nat, contentW: nat, align: Place.right, sx: target / nat));
         } else {
           items.add(mk(boxW: target, contentW: nat, align: explicitAlign ?? (center ? Place.center : Place.right)));
@@ -432,7 +467,8 @@ class Engine {
           return;
         }
       }
-      var f = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
+      final f0 = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
+      var f = f0;
       var fits = !(nat * f > target);
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
         // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
@@ -448,7 +484,12 @@ class Engine {
       } else if (!fits) {
         f = target / nat;
         _overflow++;
+      } else if (spaces > 0 && nat * f < target) {
+        // stretches its letters a little before it widens the word spaces
+        f = math.min(f * kDafMaxLetterStretch, target / nat);
+        _stretched++;
       }
+      if (f < f0) _checkFloor(index, f, f0);
       final boxW = target / f;
       final ws = spaces > 0 ? (boxW - nat) / spaces : 0.0;
       items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f));

@@ -513,6 +513,11 @@ class DafLayout {
   double get height => _l.height;
 
   /// Counters: items, overflow (lines whose letters are squeezed to fit), mgLoose, narrowed (lines whose
-  /// word spaces are narrowed first), decideUs.
+  /// word spaces are narrowed first), stretched (justified lines whose letters are stretched, up to
+  /// [kDafMaxLetterStretch]), belowFloor (the length of [squeezedLines]), decideUs.
   Map<String, num> get stats => Map.unmodifiable(_l.stats);
+
+  /// The lines whose letters are squeezed below [kDafSqueezeFloor] of their usual width, in page
+  /// order. They still fit their target width; a long list points at line breaks that need fixing.
+  List<DafSqueezedLine> get squeezedLines => _l.squeezed;
 }
