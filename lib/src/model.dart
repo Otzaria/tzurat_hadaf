@@ -138,6 +138,7 @@ class DafPage {
     required this.leadEm,
     required this.elements,
     this.stretch = 1,
+    this.rashiEm = 1,
     this.fonts = const {},
     this.sources = const [],
     this.sourceDetails = const [],
@@ -158,6 +159,11 @@ class DafPage {
   /// Optional `stretch`: the most a justified line narrower than its target may stretch its letters
   /// before its word spaces widen (1: never, the default). Capped at `kDafMaxLetterStretch`.
   final double stretch;
+
+  /// Optional `rashiEm`: the font-size multiplier of Rashi-script runs (`rashi`) inside a square-script (`g`)
+  /// line, such as the Rema's gloss in a Shulchan Arukh line (1: the line's size, the default). Clamped to
+  /// `kDafMinRashiEm`–1.
+  final double rashiEm;
 
   /// Optional `fonts`: the font the page was laid out with for a role, by role name (`square`, `rashi`,
   /// `title`) to a font name. A role it leaves out uses the host's font. The host draws a named font only
@@ -180,6 +186,8 @@ class DafPage {
     final srcs = j['srcs'];
     final stretch = _optNum(j, 'stretch', 'page') ?? 1;
     if (!stretch.isFinite) throw DafFormatException('page: "stretch" must be finite');
+    final rashiEm = _optNum(j, 'rashiEm', 'page') ?? 1;
+    if (!rashiEm.isFinite) throw DafFormatException('page: "rashiEm" must be finite');
     final w = _num(j, 'w', 'page'), h = _num(j, 'h', 'page');
     if (!(w > 0) || !(h > 0) || !w.isFinite || !h.isFinite) {
       throw DafFormatException('page: "w" and "h" must be positive');
@@ -193,6 +201,7 @@ class DafPage {
       leadEm: _num(j, 'leadEm', 'page'),
       elements: [for (var i = 0; i < els.length; i++) _element(els[i], i)],
       stretch: stretch,
+      rashiEm: rashiEm,
       fonts: _fonts(j['fonts']),
       sources: srcs is List
           ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']

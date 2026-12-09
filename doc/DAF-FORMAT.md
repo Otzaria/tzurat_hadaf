@@ -62,6 +62,11 @@ compression it does not know.
 - **`w`, `h`:** the page proportions. Only the ratio matters to the display.
 - **`boldEm`:** the font-size multiplier of bold words (`b`) inside Rashi and Tosafot.
 - **`leadEm`:** the same for the opening words (`lead`).
+- **`rashiEm`** (optional number, default `1.0`): the font-size multiplier of Rashi-script runs (`rashi`) inside a
+  square-script line (`g`), such as the Rema's gloss in a Shulchan Arukh line, which the print sets smaller
+  than the line (for example `0.8`). Runs that also carry `small`, `mk` or `cap` keep their own size. `1.0` or
+  absent: those runs are drawn at the line's size. A display program may limit it (the Flutter package clamps it
+  to 0.5–1.0).
 - **`stretch`** (optional number, default `1.0`): the most a justified line narrower than its target may stretch
   its letters horizontally before its word spaces widen, as a factor of the line's usual width (for example
   `1.05`). `1.0` or absent: lines are filled with word spacing only. A display program may cap it (the Flutter
@@ -101,7 +106,7 @@ An element is one positioned line, heading or header of the page. Elements are i
 
 - Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
 - Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
-  `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
+  `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
   and `db` are integers.
 - Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
   `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`. A reader ignores tokens it does not know.
