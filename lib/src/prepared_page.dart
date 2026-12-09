@@ -138,7 +138,7 @@ class DafPreparedPage {
   void _single(Item it) {
     final color = style.ink;
     final w = it.contentW + 2;
-    final para = buildLineParagraph(it.pieces, it.wordSpacing, width: w, color: color);
+    final para = buildLineParagraph(it.pieces, it.wordSpacing, width: w, track: it.track, color: color);
     final dx = it.contentRightOffset - w;
     final dy = it.baseline - para.alphabeticBaseline;
 
