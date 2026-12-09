@@ -20,6 +20,9 @@ const double kDafMaxLetterStretch = 1.05;
 /// `DafLayout.squeezedLines`. It does not limit the squeeze: a line never overflows its target.
 const double kDafSqueezeFloor = 0.92;
 
+/// The smallest `rashiEm` the engine applies; a page's value is clamped to [kDafMinRashiEm, 1].
+const double kDafMinRashiEm = 0.5;
+
 /// A line whose letters were squeezed below [kDafSqueezeFloor] (see `DafLayout.squeezedLines`).
 class DafSqueezedLine {
   const DafSqueezedLine(this.element, this.scaleX, this.squeeze);
@@ -211,8 +214,13 @@ ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
 final _spaceEm = <String, double>{};
 
 class Engine {
-  Engine(this.page, this.width, this.fonts) : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch);
+  Engine(this.page, this.width, this.fonts)
+    : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch),
+      rashiScale = page.rashiEm.clamp(kDafMinRashiEm, 1.0);
   final DafPage page;
+
+  /// The page's `rashiEm`, between [kDafMinRashiEm] and 1.
+  final double rashiScale;
 
   /// The page's `stretch`, between 1 and [kDafMaxLetterStretch].
   final double maxStretch;
@@ -243,6 +251,7 @@ class Engine {
       var w = w0;
       var size = cssFs;
       var mark = false;
+      var gloss = false, ownSize = false;
       for (final f in r.flags) {
         switch (f) {
           case 'b':
@@ -273,20 +282,26 @@ class Engine {
               w = FontWeight.w700;
             }
           case 'small':
+            ownSize = true;
             size *= k == 'g' ? 0.62 : 0.76;
             if (k == 'mg' && sq) role = DafFontRole.rashi;
           case 'mk':
+            ownSize = true;
             size *= 0.5;
             w = FontWeight.w400;
             mark = true;
           case 'cap':
+            ownSize = true;
             role = DafFontRole.title;
             w = FontWeight.w400;
             size *= 1.45;
           case 'rashi':
             role = DafFontRole.rashi;
+            gloss = k == 'g';
         }
       }
+      // Marks and small text inside the gloss keep their own size, as in the print.
+      if (gloss && !ownSize) size *= rashiScale;
       out.add(Piece(r.text, role, w, size, fonts, mark: mark));
     }
     return out;

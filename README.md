@@ -182,8 +182,10 @@ prepared.dispose();
   (`DafPage.stretch`, capped at `kDafMaxLetterStretch` = 1.05), a justified line narrower than its target
   first stretches its letters by up to that factor of its usual width, with scaleX never above
   max(`df` squeeze, `stretch`), and the word spaces take the rest; without `stretch` justification uses word
-  spacing only; centered/single/drop-word/ragged lines; loose margin lines, justified up to a word gap of
-  1.25 em and right-aligned beyond it; heading fit).
+  spacing only; on a page with a `rashiEm` below 1 (`DafPage.rashiEm`, clamped to `kDafMinRashiEm` = 0.5–1),
+  the `rashi` runs of a square-script line, other than `small`, `mk` and `cap` runs, are measured and drawn at
+  that factor of the line's size; centered/single/drop-word/ragged lines; loose margin lines, justified up to
+  a word gap of 1.25 em and right-aligned beyond it; heading fit).
 - `DafLayout.squeezedLines`: the lines squeezed below `kDafSqueezeFloor` (0.92) of their usual width
   (`DafSqueezedLine`: element, scaleX, squeeze), for finding line breaks in the data that need fixing.
   The floor does not limit the squeeze: a line always stays inside its target width.

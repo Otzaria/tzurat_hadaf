@@ -10,7 +10,8 @@ export 'src/selectable_page.dart';
 export 'src/database.dart'
     if (dart.library.js_interop) 'src/database_web.dart'
     show DafDatabase, DafDecompressor, DafPageRef, DafTract, decodePageBlob, kDafFormatName;
-export 'src/engine.dart' show DafSqueezedLine, clearMeasureCaches, kDafMaxLetterStretch, kDafSqueezeFloor;
+export 'src/engine.dart'
+    show DafSqueezedLine, clearMeasureCaches, kDafMaxLetterStretch, kDafMinRashiEm, kDafSqueezeFloor;
 export 'src/metrics.dart' show DafFontMetrics;
 export 'src/model.dart'
     show
