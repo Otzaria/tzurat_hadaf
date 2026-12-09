@@ -1,3 +1,11 @@
+## 0.6.0
+
+- New optional page key `rashiEm` (`DafPage.rashiEm`, default 1): the font-size multiplier of `rashi` runs inside a
+  square-script (`g`) line, such as the Rema's gloss in a Shulchan Arukh line, which the print sets smaller than
+  the line. Runs that also carry `small`, `mk` or `cap` keep their own size. The value is clamped to
+  `kDafMinRashiEm` (0.5)–1; a value that is not finite makes the page invalid. The line is measured and drawn
+  with the same sizes. Pages without the key, or with `rashiEm` 1, lay out exactly as in 0.5.0.
+
 ## 0.5.0
 
 - New optional page key `fonts` (`DafPage.fonts`): the font a page was laid out with for a role (`square`,
