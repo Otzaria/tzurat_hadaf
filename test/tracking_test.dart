@@ -184,9 +184,104 @@ void main() {
         ('\u05d5', false),
         (' ', false),
         ('\u05d6', false),
-        ('\u05be', true),
-        ('\u05d7', true),
+        ('\u05be', false),
+        ('\u05d7', false),
         (':', false),
+      ]);
+    });
+
+    test('an ASCII quote between two Hebrew letters counts as gershayim or geresh', () {
+      List<(String, bool)> segs(String text) => trackSegments(
+        pieces([
+          [text, <String>[]],
+        ]),
+      ).single;
+      // רש"י and רש״י, ר'י and ר׳י are tracked alike
+      expect(segs('רש"י'), [('ר', false), ('ש', true), ('"', true), ('י', true)]);
+      expect(segs('רש״י'), [('ר', false), ('ש', true), ('״', true), ('י', true)]);
+      expect(segs("ר'י"), [('ר', false), ("'", true), ('י', true)]);
+      expect(segs('ר׳י'), [('ר', false), ('׳', true), ('י', true)]);
+      // not between two letters: the quote ends the word
+      expect(segs('"אב"'), [('"', false), ('א', false), ('ב', true), ('"', false)]);
+      expect(segs("ס' א"), [('ס', false), ("'", false), (' ', false), ('א', false)]);
+      expect(segs('a"א'), [('a', false), ('"', false), ('א', false)]);
+      // the letter after the quote may be in the next run
+      final ps = pieces([
+        ['רש"', <String>[]],
+        [
+          'י',
+          ['b'],
+        ],
+      ]);
+      expect(trackSegments(ps), [
+        [('ר', false), ('ש', true), ('"', true)],
+        [('י', true)],
+      ]);
+    });
+
+    test('of the presentation forms only the wide letters are tracked', () {
+      final segs = trackSegments(
+        pieces([
+          // wide alef, wide lamed; shin with shin dot (FB2A), alef with patah (FB2E), bet with dagesh (FB31),
+          // the alef-lamed ligature (FB4F) and yod with hiriq (FB1D)
+          ['אﬡﬥ אשׁ אאַ אבּ אﭏ איִב', <String>[]],
+        ]),
+      ).single;
+      expect(segs, [
+        ('א', false),
+        ('ﬡ', true),
+        ('ﬥ', true),
+        (' ', false),
+        ('א', false),
+        ('שׁ', false),
+        (' ', false),
+        ('א', false),
+        ('אַ', false),
+        (' ', false),
+        ('א', false),
+        ('בּ', false),
+        (' ', false),
+        ('א', false),
+        ('ﭏ', false),
+        (' ', false),
+        ('א', false),
+        ('יִ', false),
+        ('ב', true), // a marked form is a letter of the word, so the letter after it is tracked
+      ]);
+    });
+
+    test('a marked presentation form lets the next letter be tracked', () {
+      List<(String, bool)> segs(String text) => trackSegments(
+        pieces([
+          [text, <String>[]],
+        ]),
+      ).single;
+      // shin with shin dot (FB2A), bet with dagesh (FB31), yod with hiriq (FB1D), alef-lamed (FB4F)
+      expect(segs('שׁלום'), [('שׁ', false), ('ל', true), ('ו', true), ('ם', true)]);
+      expect(segs('אבּג'), [('א', false), ('בּ', false), ('ג', true)]);
+      expect(segs('ייִד'), [('י', false), ('יִ', false), ('ד', true)]);
+      expect(segs('ﭏה'), [('ﭏ', false), ('ה', true)]);
+      // FB29, the alternative plus sign, is not a letter
+      expect(segs('א\ufb29ב'), [('א', false), ('\ufb29', false), ('ב', false)]);
+    });
+
+    test('the maqaf ends the word', () {
+      List<(String, bool)> segs(String text) => trackSegments(
+        pieces([
+          [text, <String>[]],
+        ]),
+      ).single;
+      expect(segs('תלמוד־תורה'), [
+        ('ת', false),
+        ('ל', true),
+        ('מ', true),
+        ('ו', true),
+        ('ד', true),
+        ('־', false),
+        ('ת', false),
+        ('ו', true),
+        ('ר', true),
+        ('ה', true),
       ]);
     });
 
