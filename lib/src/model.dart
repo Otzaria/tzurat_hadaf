@@ -69,6 +69,7 @@ class DafElement {
     this.marginBlock,
     this.streamId,
     this.streamOrder,
+    this.fonts = const {},
     required this.runs,
   }) : classSet = classes.toSet();
 
@@ -97,6 +98,10 @@ class DafElement {
   final int? marginBlock;
   final String? streamId;
   final int? streamOrder;
+
+  /// Optional `fonts`: like [DafPage.fonts], for this element's runs only. A role it names replaces the
+  /// page's font for that role; a role it leaves out, or names with a font the host lacks, keeps the page's.
+  final Map<String, String> fonts;
 
   /// Logical text stream; older files use the element's commentary kind.
   String? get selectionStream {
@@ -211,7 +216,7 @@ class DafPage {
       stretch: stretch,
       rashiEm: rashiEm,
       track: track,
-      fonts: _fonts(j['fonts']),
+      fonts: _fonts(j['fonts'], 'page'),
       sources: srcs is List
           ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']
           : const [],
@@ -244,13 +249,13 @@ class DafPage {
 
   /// Role names it does not know are skipped, like unknown page keys: an older reader draws such a role
   /// with the host's font.
-  static Map<String, String> _fonts(Object? f) {
+  static Map<String, String> _fonts(Object? f, String where) {
     if (f == null) return const {};
-    if (f is! Map<String, dynamic>) throw DafFormatException('page: "fonts" must be an object');
+    if (f is! Map<String, dynamic>) throw DafFormatException('$where: "fonts" must be an object');
     final fonts = <String, String>{};
     for (final MapEntry(:key, :value) in f.entries) {
       if (value is! String || value.isEmpty) {
-        throw DafFormatException('page: fonts["$key"] must be a non-empty string');
+        throw DafFormatException('$where: fonts["$key"] must be a non-empty string');
       }
       if (fontRoles.contains(key)) fonts[key] = value;
     }
@@ -289,6 +294,7 @@ class DafPage {
       marginBlock: _optInt(e, 'db', where),
       streamId: _optStr(e, 'si', where),
       streamOrder: _optInt(e, 'so', where),
+      fonts: _fonts(e['fonts'], where),
       runs: [for (var k = 0; k < runs.length; k++) _run(runs[k], '$where.runs[$k]')],
     );
   }

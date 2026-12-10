@@ -295,10 +295,14 @@ ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
 final _spaceEm = <String, double>{};
 
 class Engine {
-  Engine(this.page, this.width, this.fonts)
+  Engine(this.page, this.width, this.fonts, {this.elementFonts})
     : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch),
       maxTrack = page.track.clamp(0.0, kDafMaxTrack),
       rashiScale = page.rashiEm.clamp(kDafMinRashiEm, 1.0);
+
+  /// The engine for [page] drawn with [style]: the page's fonts, and each element's own `fonts`.
+  factory Engine.forStyle(DafPage page, double width, DafStyle style) =>
+      Engine(page, width, style.fontsFor(page), elementFonts: (el) => style.fontsFor(page, el));
   final DafPage page;
 
   /// The page's `rashiEm`, between [kDafMinRashiEm] and 1.
@@ -311,7 +315,16 @@ class Engine {
   final double maxTrack;
   final double width;
   final DafFonts fonts;
+
+  /// Resolves an element's own `fonts` (`DafStyle.fontsFor(page, el)`); null: elements use [fonts].
+  final DafFonts Function(DafElement)? elementFonts;
   final stats = <String, num>{};
+
+  /// The fonts [el] is measured and drawn with.
+  DafFonts fontsOf(DafElement el) {
+    final resolve = elementFonts;
+    return el.fonts.isEmpty || resolve == null ? fonts : resolve(el);
+  }
 
   double get pw => width;
   double get ph => width * page.aspect;
@@ -327,6 +340,7 @@ class Engine {
 
   List<Piece> pieces(DafElement el, double cssFs) {
     final (role0, w0) = baseFont(el);
+    final fonts = fontsOf(el);
     final k = el.kind;
     final special = el.has('special');
     final sq = el.has('sq');
@@ -392,7 +406,8 @@ class Engine {
     return out;
   }
 
-  double spaceEm(DafFontRole role) {
+  double spaceEm(DafFontRole role, [DafFonts? elementFonts]) {
+    final fonts = elementFonts ?? this.fonts;
     final fam = fonts.family(role);
     return _spaceEm.putIfAbsent('$fam|${fonts.sizeAdjust(role)}', () {
       double m(String s) {
@@ -489,6 +504,7 @@ class Engine {
     if (el.runs.isEmpty) return;
     final cssFs = (el.fontSize ?? 0) / 100 * pw;
     final (role, _) = baseFont(el);
+    final fonts = fontsOf(el);
     final top = (el.top ?? 0) / 100 * ph;
     final h = (el.height ?? 0) / 100 * ph;
     if (el.isLine) {
@@ -566,7 +582,7 @@ class Engine {
           }
         }
         if (!handled && el.commentaryKind != 'to' && spaces > 0 && nat < target) {
-          final sp = spaceEm(role);
+          final sp = spaceEm(role, fonts);
           if ((target - nat) / spaces > (_kMgGap - sp) * cssFs) {
             final ws = (_kMgGap - sp) * cssFs;
             items.add(mk(boxW: target, contentW: nat + ws * spaces, align: Place.right, ws: ws));
@@ -586,7 +602,7 @@ class Engine {
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
         // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
         // gaps * (1 - MIN_SPACE) * spaceEm * fontSize)), and only then squeezes the letters.
-        final room = spaces * (1 - _kMinSpace) * spaceEm(role) * cssFs;
+        final room = spaces * (1 - _kMinSpace) * spaceEm(role, fonts) * cssFs;
         _narrowed++;
         if (nat - target / f <= room) {
           fits = true; // the narrowed spaces make it fit: box target / f

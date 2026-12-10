@@ -103,6 +103,10 @@ or names with a font the host lacks, keeps `DafStyle.fonts`. Such a page may not
 `DafStyle.missingFaces(page)` lists the missing names, so the host can decline the page or warn instead.
 A page without `fonts` lays out exactly as before.
 
+An element may carry its own `fonts` of the same shape (for example `{"rashi": "Mekorot-Medium"}` on a line set
+smaller): its roles replace the page's for that element only (`DafStyle.fontsFor(page, element)`), with the same
+fallback, and `missingFaces` reports its missing names too. The element is measured and drawn with them.
+
 ## Usage
 
 ```dart
