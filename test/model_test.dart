@@ -109,7 +109,7 @@ void main() {
   });
 
   test('version is strict', () {
-    for (final v in [2, 0, '1', null, 1.5]) {
+    for (final v in [3, 0, '1', null, 1.5]) {
       final j = _minimal()..['v'] = v;
       expect(() => DafPage.fromJson(j), throwsA(isA<DafVersionException>()), reason: 'v=$v');
     }

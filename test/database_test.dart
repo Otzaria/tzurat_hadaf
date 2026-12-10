@@ -69,7 +69,7 @@ void main() {
 
   test('a database of an unknown version is refused', () {
     final path = '${dir.path}/v2.db';
-    buildFixtureDb(path, metaOverride: {'version': '2'}, stems: ['ברכות__ב-א']);
+    buildFixtureDb(path, metaOverride: {'version': '3'}, stems: ['ברכות__ב-א']);
     expect(() => DafDatabase.open(path), throwsA(isA<DafVersionException>()));
   });
 
@@ -113,7 +113,7 @@ void main() {
       stems: ['ברכות__ב-א'],
       compress: (b) {
         final j = jsonDecode(utf8.decode(b)) as Map<String, dynamic>;
-        j['v'] = 2;
+        j['v'] = 3;
         return z.compress(utf8.encode(jsonEncode(j)));
       },
     );

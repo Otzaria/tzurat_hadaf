@@ -1,4 +1,4 @@
-/// Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data format v1.
+/// Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data formats v1 and v2.
 library;
 
 export 'src/book_turn.dart' show DafBookTurn, DafBookTurnController;
@@ -15,6 +15,7 @@ export 'src/engine.dart'
 export 'src/metrics.dart' show DafFontMetrics;
 export 'src/model.dart'
     show
+        DafDiagram,
         DafElement,
         DafFormatException,
         DafPage,
@@ -22,7 +23,8 @@ export 'src/model.dart'
         DafRunSource,
         DafTextSource,
         DafVersionException,
-        kDafFormatVersion;
+        kDafFormatVersion,
+        kDafDiagramFormatVersion;
 export 'src/page_cache.dart' show DafPageCache, DafPageLoader, DafTaskRunner;
 export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, RenderDafPage;
 export 'src/prepared_page.dart' show DafHit, DafLayout, DafPreparedPage, kDafBytesPerParagraph, kDafLayoutWidth;

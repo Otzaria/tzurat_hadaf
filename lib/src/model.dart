@@ -4,7 +4,10 @@ import 'dart:typed_data';
 /// The page JSON version this package reads (`v` in the page, `version` in `meta`).
 const int kDafFormatVersion = 1;
 
-/// Thrown when page data or a database does not follow format v1.
+/// Version 2 adds source-backed monochrome diagrams. Version 1 remains readable.
+const int kDafDiagramFormatVersion = 2;
+
+/// Thrown when page data or a database does not follow the page format.
 class DafFormatException implements Exception {
   DafFormatException(this.message);
   final String message;
@@ -14,7 +17,8 @@ class DafFormatException implements Exception {
 
 /// Thrown when the data declares a format version this package does not know.
 class DafVersionException extends DafFormatException {
-  DafVersionException(this.found) : super('unsupported format version: $found (supported: $kDafFormatVersion)');
+  DafVersionException(this.found)
+    : super('unsupported format version: $found (supported: $kDafFormatVersion–$kDafDiagramFormatVersion)');
   final Object? found;
   @override
   String toString() => 'DafVersionException: $message';
@@ -46,6 +50,61 @@ class DafRun {
   final DafRunSource? source;
 }
 
+/// A bounded row-major 1-bit ink mask, most-significant bit first, each row byte-aligned.
+/// Zero bits are transparent; the reader supplies the ink colour.
+class DafDiagram {
+  DafDiagram._(this.width, this.height, this.bits, this.source, this.spans);
+  final int width, height, spans;
+  final Uint8List bits;
+
+  /// Public scan reference identifying the original figure.
+  final String source;
+
+  static DafDiagram parse(Object? value, String where) {
+    if (value is! Map<String, dynamic>) throw DafFormatException('$where: invalid diagram');
+    final w = value['w'], h = value['h'], encoded = value['bits'], source = value['source'];
+    if (w is! int || h is! int || w < 1 || h < 1 || w > 1024 || h > 1024 || w * h > 262144) {
+      throw DafFormatException('$where: invalid diagram dimensions');
+    }
+    final length = ((w + 7) ~/ 8) * h;
+    if (encoded is! String ||
+        encoded.length != ((length + 2) ~/ 3) * 4 ||
+        source is! String ||
+        source.trim().isEmpty ||
+        source.length > 2048) {
+      throw DafFormatException('$where: invalid diagram data or source');
+    }
+    late Uint8List bits;
+    try {
+      bits = base64Decode(encoded);
+    } on FormatException {
+      throw DafFormatException('$where: invalid diagram base64');
+    }
+    if (bits.length != length || base64Encode(bits) != encoded) {
+      throw DafFormatException('$where: invalid diagram byte length');
+    }
+    final padding = (8 - w % 8) % 8;
+    if (padding != 0) {
+      for (var y = 0; y < h; y++) {
+        if (bits[(y + 1) * ((w + 7) ~/ 8) - 1] & ((1 << padding) - 1) != 0) {
+          throw DafFormatException('$where: nonzero diagram row padding');
+        }
+      }
+    }
+    var spans = 0;
+    for (var y = 0; y < h; y++) {
+      var previous = false;
+      for (var x = 0; x < w; x++) {
+        final ink = (bits[y * ((w + 7) ~/ 8) + x ~/ 8] & (128 >> (x % 8))) != 0;
+        if (ink && !previous) spans++;
+        previous = ink;
+      }
+    }
+    if (spans > 8192) throw DafFormatException('$where: diagram span budget exceeded');
+    return DafDiagram._(w, h, bits.asUnmodifiableView(), source, spans);
+  }
+}
+
 ///
 /// Horizontal values are % of page width, vertical values % of page height,
 /// [fontSize] is % of page width.
@@ -70,6 +129,7 @@ class DafElement {
     this.streamId,
     this.streamOrder,
     this.fonts = const {},
+    this.diagram,
     required this.runs,
   }) : classSet = classes.toSet();
 
@@ -105,13 +165,14 @@ class DafElement {
 
   /// Logical text stream; older files use the element's commentary kind.
   String? get selectionStream {
-    if (has('catch')) return null;
+    if (diagram != null || has('catch')) return null;
     if (streamId != null) return streamId;
     if (isHeader) return 'g';
     if (!isLine) return null;
     return kind == 'mg' ? 'mg:${commentaryKind ?? marginBlock ?? "unknown"}' : kind;
   }
 
+  final DafDiagram? diagram;
   final List<DafRun> runs;
 
   bool get isLine => classSet.contains('line');
@@ -191,7 +252,7 @@ class DafPage {
   /// Parses a page JSON object. Strict on `v`; unknown keys are ignored.
   factory DafPage.fromJson(Map<String, dynamic> j) {
     final v = j['v'];
-    if (v is! int || v != kDafFormatVersion) throw DafVersionException(v);
+    if (v is! int || (v != kDafFormatVersion && v != kDafDiagramFormatVersion)) throw DafVersionException(v);
     final els = j['els'];
     if (els is! List) throw DafFormatException('page: "els" must be an array');
     final srcs = j['srcs'];
@@ -205,6 +266,21 @@ class DafPage {
     if (!(w > 0) || !(h > 0) || !w.isFinite || !h.isFinite) {
       throw DafFormatException('page: "w" and "h" must be positive');
     }
+    final elements = <DafElement>[];
+    var diagramCount = 0, diagramPixels = 0, diagramSpans = 0;
+    for (var i = 0; i < els.length; i++) {
+      final element = _element(els[i], i);
+      elements.add(element);
+      final diagram = element.diagram;
+      if (diagram == null) continue;
+      if (v != kDafDiagramFormatVersion) throw DafFormatException('diagrams require page version 2');
+      diagramCount++;
+      diagramPixels += diagram.width * diagram.height;
+      diagramSpans += diagram.spans;
+      if (diagramCount > 16 || diagramPixels > 1048576 || diagramSpans > 32768) {
+        throw DafFormatException('page diagram budget exceeded');
+      }
+    }
     return DafPage(
       tract: _str(j, 'tract', 'page'),
       page: _str(j, 'page', 'page'),
@@ -212,7 +288,7 @@ class DafPage {
       height: h,
       boldEm: _num(j, 'boldEm', 'page'),
       leadEm: _num(j, 'leadEm', 'page'),
-      elements: [for (var i = 0; i < els.length; i++) _element(els[i], i)],
+      elements: elements,
       stretch: stretch,
       rashiEm: rashiEm,
       track: track,
@@ -275,7 +351,27 @@ class DafPage {
     if (runs is! List) {
       throw DafFormatException('$where: "runs" must be an array');
     }
+    DafDiagram? diagram;
+    if (c.contains('diagram') || e.containsKey('diagram')) {
+      if (!c.contains('diagram') ||
+          c.any((v) => const ['line', 'head', 'header'].contains(v)) ||
+          runs.isEmpty ||
+          runs.every((r) => r is List && r.isNotEmpty && r[0] is String && (r[0] as String).trim().isEmpty)) {
+        throw DafFormatException('$where: a diagram requires its own class and alternative text');
+      }
+      for (final k in const ['l', 't', 'w', 'h']) {
+        final value = _num(e, k, where);
+        if (!value.isFinite || value < 0 || value > 100 || ((k == 'w' || k == 'h') && value == 0)) {
+          throw DafFormatException('$where: invalid diagram placement');
+        }
+      }
+      if ((e['l'] as num) + (e['w'] as num) > 100 || (e['t'] as num) + (e['h'] as num) > 100) {
+        throw DafFormatException('$where: diagram leaves the page');
+      }
+      diagram = DafDiagram.parse(e['diagram'], where);
+    }
     return DafElement(
+      diagram: diagram,
       classes: c.cast<String>(),
       right: _optNum(e, 'r', where),
       left: _optNum(e, 'l', where),

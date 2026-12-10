@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 
 import 'engine.dart';
 import 'frame_painter.dart';
+import 'diagram_painter.dart';
 import 'model.dart';
 import 'style.dart';
 import 'selection.dart';
@@ -91,7 +92,9 @@ class DafHit {
 /// Page coordinates are logical px at [layoutWidth]: x in 0..layoutWidth,
 /// y in 0..layoutWidth * aspect.
 class DafPreparedPage {
-  DafPreparedPage._(this.page, this.style, this.layout);
+  DafPreparedPage._(this.page, this.style, this.layout) {
+    _diagrams = DiagramPainter(page, size);
+  }
 
   factory DafPreparedPage.prepare(
     DafPage page, {
@@ -113,6 +116,7 @@ class DafPreparedPage {
   final _drawn = <_Drawn>[];
   int _paragraphs = 0;
   late final FramePainter _frame = FramePainter(style.ink);
+  late final DiagramPainter _diagrams;
   bool _disposed = false;
 
   int buildMicros = 0;
@@ -133,7 +137,13 @@ class DafPreparedPage {
   /// Rough memory held by this page, in bytes: [paragraphCount] times
   /// [kDafBytesPerParagraph] (measured on Windows; about 6 MB for a typical page).
   /// 0 once disposed.
-  int get estimatedBytes => _disposed ? 0 : _drawn.length * kDafBytesPerParagraph;
+  int get estimatedBytes => _disposed
+      ? 0
+      : _drawn.length * kDafBytesPerParagraph +
+            page.elements.fold<int>(
+              0,
+              (n, e) => n + (e.diagram == null ? 0 : e.diagram!.bits.length + e.diagram!.spans * 64),
+            );
 
   void _single(Item it) {
     final color = style.ink;
@@ -251,6 +261,7 @@ class DafPreparedPage {
     // the header frame is always drawn directly: replayed from a picture, its clipped
     // tiles anti-alias differently at some scales
     _frame.paintFrames(canvas, layout, visible: visible);
+    _diagrams.paint(canvas, style.ink, visible: visible);
     if (useRecording) {
       for (final ch in _chunks) {
         if (visible != null && !ch.ink.overlaps(visible)) continue;
@@ -350,7 +361,14 @@ class DafPreparedPage {
 
   /// The text of the drawn elements, one line each, in the page data's order (for
   /// screen readers; see [DafPageView.semanticsIncludeText]). Empty once disposed.
-  String get semanticsText => _drawn.map((d) => d.item.el.text).join('\n');
+  String get semanticsText {
+    if (_disposed) return '';
+    final drawn = drawnElements.toSet();
+    return [
+      for (var i = 0; i < page.elements.length; i++)
+        if (drawn.contains(i) || page.elements[i].diagram != null) page.elements[i].text,
+    ].join('\n');
+  }
 
   /// Indices of the drawn elements, in page order.
   Iterable<int> get drawnElements => _drawn.map((d) => d.item.index);
