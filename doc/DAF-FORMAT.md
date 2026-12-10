@@ -71,12 +71,17 @@ compression it does not know.
   its letters horizontally before its word spaces widen, as a factor of the line's usual width (for example
   `1.05`). `1.0` or absent: lines are filled with word spacing only. A display program may cap it (the Flutter
   package caps it at 1.05).
-- **`track`** (optional number, default `0.0`): the most letter spacing, in em of each run's font size, a
-  justified line narrower than its target may add between the letters of a word, before its letters stretch
-  (`stretch`) and its word spaces widen (for example `0.04`). Only Hebrew letters without marks that follow
-  another letter of the same word are spaced, so marks stay on their letters and no spacing is added at the
-  ends of a line. `0.0` or absent: no letter spacing. A display program may cap it (the Flutter package clamps it
-  to 0–0.08).
+- **`track`** (optional number, default `0.0`): the most letter spacing, in em of each run's font size (the run's
+  CSS font size, before any `size-adjust` of its face), a justified line narrower than its target may add between
+  the letters of a word, before its letters stretch (`stretch`) and its word spaces widen (for example `0.04`).
+  Only Hebrew letters without marks that follow another letter of the same word are spaced, so marks stay on their
+  letters and no spacing is added at the ends of a line. Geresh and gershayim (U+05F3, U+05F4), and an ASCII `"` or
+  `'` between two Hebrew letters (רש"י), count as letters of the word. The maqaf (U+05BE) ends the word, so a
+  compound such as תלמוד־תורה is not spaced across it. The presentation forms are letters of the word, but only the
+  wide letters U+FB20–FB28 are spaced, since the others carry marks. `0.0` or absent: no letter spacing. A display
+  program may cap it (the Flutter package clamps it to 0–0.08). On a line whose letters are condensed (the median
+  `df` of its kind is below 1), the letter spacing is added with the letters at that condensed width, and the
+  stretch that follows is capped at that width times `stretch`.
 - **`fonts`** (optional object): the fonts the page was laid out with, by role: `square`, `rashi` and `title`,
   each to a font name (a non-empty string), for example `{"square": "Romm Vilna", "rashi": "Mekorot-Regular"}`.
   The names are agreed between the generator and the display program. A role left out uses the display

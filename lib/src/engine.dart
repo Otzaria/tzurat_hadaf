@@ -95,25 +95,45 @@ class Piece {
 /// letter without marks that follows another one of the same word. In right-to-left text Flutter puts a
 /// cluster's letterSpacing on its right, between the two letters, but spreads it over a cluster's glyphs, and
 /// a font may join a letter and its marks into one cluster: letters with marks are never tracked.
+/// An ASCII `"` or `'` between two Hebrew letters (רש"י) counts as gershayim or geresh.
 List<List<(String, bool)>> trackSegments(List<Piece> ps) {
   final out = [for (final _ in ps) <(String, bool)>[]];
-  var prev = false;
+  // the graphemes in order, with null for a mark, which ends a word
+  final gs = <(int, String)?>[];
   for (var i = 0; i < ps.length; i++) {
     if (ps[i].mark) {
-      prev = false;
+      gs.add(null);
       continue;
     }
     for (final g in ps[i].text.characters) {
-      final hebrew = _isHebrewLetter(g.runes.first);
-      out[i].add((g, hebrew && prev && g.length == 1));
-      prev = hebrew;
+      gs.add((i, g));
     }
+  }
+  var prev = false;
+  for (var j = 0; j < gs.length; j++) {
+    final e = gs[j];
+    if (e == null) {
+      prev = false;
+      continue;
+    }
+    final (i, g) = e;
+    final c = g.runes.first;
+    final next = j + 1 < gs.length ? gs[j + 1] : null;
+    final hebrew =
+        _isHebrewLetter(c) ||
+        ((c == 0x22 || c == 0x27) && g.length == 1 && prev && next != null && _isHebrewLetter(next.$2.runes.first));
+    out[i].add((g, hebrew && prev && g.length == 1 && !_hasBuiltInMarks(c)));
+    prev = hebrew;
   }
   return out;
 }
 
-/// Hebrew letters (with the maqaf, geresh and gershayim) and the Hebrew presentation forms.
-bool _isHebrewLetter(int c) => (c >= 0x05D0 && c <= 0x05F4) || c == 0x05BE || (c >= 0xFB1D && c <= 0xFB4F);
+/// Hebrew letters (with geresh and gershayim) and the Hebrew presentation letters. The maqaf is not one: it
+/// ends the word, so a compound like תלמוד־תורה is not spaced across it.
+bool _isHebrewLetter(int c) => (c >= 0x05D0 && c <= 0x05F4) || (c >= 0xFB20 && c <= 0xFB28) || _hasBuiltInMarks(c);
+
+/// The presentation forms that carry marks a font may decompose: letters of the word, but never tracked.
+bool _hasBuiltInMarks(int c) => (c == 0xFB1D || c == 0xFB1F) || (c >= 0xFB2A && c <= 0xFB4F);
 
 /// The letter spacing [trackSegments] adds at 1 em of tracking: the sum of the tracked letters' em sizes.
 double trackEm(List<Piece> ps) {
@@ -597,7 +617,7 @@ class Engine {
       final f0 = (kind != null && el.dataF != null) ? med[kind]! : 1.0;
       var f = f0;
       var filled = false;
-      var width = nat, tr = 0.0;
+      var filledW = nat, tr = 0.0;
       var fits = !(nat * f > target);
       if (!fits && kind != null && kind != 'g' && !el.has('sq') && spaces > 0) {
         // narrows its word spaces, down to MIN_SPACE of the font's space (cut = min(natural - target/f,
@@ -620,21 +640,21 @@ class Engine {
           final need = (target / f - nat) / em;
           tr = math.min(maxTrack, need);
           filled = tr == need;
-          width = nat + tr * em;
+          filledW = nat + tr * em;
           _tracked++;
         }
         // scaleX never exceeds max(f0, stretch), so a line whose df is already above 1 is not stretched further
         final cap = math.min(f * maxStretch, math.max(f0, maxStretch));
-        final g = math.min(cap, target / width);
+        final g = math.min(cap, target / filledW);
         if (!filled && g > f * (1 + 1e-3)) {
           f = g;
-          filled = g == target / width;
+          filled = g == target / filledW;
           _stretched++;
         }
       }
       if (f < f0) _checkFloor(index, f, f0);
       final boxW = target / f;
-      final ws = spaces > 0 && !filled ? (boxW - width) / spaces : 0.0;
+      final ws = spaces > 0 && !filled ? (boxW - filledW) / spaces : 0.0;
       items.add(mk(boxW: boxW, contentW: spaces > 0 ? boxW : nat, align: Place.right, ws: ws, sx: f, tr: tr));
     } else if (el.isHead || el.isHeader) {
       var fs = cssFs;
