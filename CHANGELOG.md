@@ -1,3 +1,23 @@
+## 0.7.0
+
+- New optional page key `track` (`DafPage.track`, default 0: off): a justified line narrower than its target first
+  adds letter spacing between the letters of each word, up to that many em of each run's size (before
+  `size-adjust`), then stretches its letters (`stretch`), and only the rest goes to the word spaces. The value is
+  clamped to 0–`kDafMaxTrack` (0.08); a value that is not finite makes the page invalid. Only Hebrew letters
+  without marks that follow a letter of the same word are spaced: Flutter spreads letterSpacing over the glyphs of
+  a cluster, so a letter with nikud or ta'amim is left as it is, and its marks stay on it. The line is measured and
+  drawn with the same spacing. Pages without the key, or with `track` 0, lay out exactly as in 0.6.0.
+- `DafLayout.stats` has a `tracked` counter.
+- Geresh and gershayim, and an ASCII `"` or `'` between two Hebrew letters, count as letters of the word for
+  tracking, and the maqaf ends the word. The presentation forms are letters of the word, but only the wide letters
+  U+FB20–FB28 are spaced (the others carry marks).
+- New optional element key `fonts` (`DafElement.fonts`), of the same shape as the page's: the fonts of that
+  element's runs by role, for example `{"rashi": "Mekorot-Medium"}` on a line set smaller. A role it names
+  replaces the page's for that element only (`DafStyle.fontsFor(page, element)`); a role it leaves out, or names
+  with a face the host lacks, keeps the page's font and then `DafStyle.fonts`. The element is measured and drawn
+  with the same face. `DafStyle.missingFaces` reports its missing names too. Pages without the key lay out
+  exactly as in 0.6.0.
+
 ## 0.6.0
 
 - New optional page key `rashiEm` (`DafPage.rashiEm`, default 1): the font-size multiplier of `rashi` runs inside a
