@@ -225,20 +225,32 @@ class DafStyle {
 
   /// The fonts [page] is drawn with: [fonts], with each role the page names in `fonts` replaced by
   /// that face of [faces] when the host has it. A page without `fonts` gets [fonts] itself.
-  DafFonts fontsFor(DafPage page) {
+  ///
+  /// With [element], the element's own `fonts` ([DafElement.fonts]) then replace the page's, role by role,
+  /// under the same rule; an element without `fonts` gets the page's fonts.
+  DafFonts fontsFor(DafPage page, [DafElement? element]) {
     var result = fonts;
     for (final role in DafFontRole.values) {
       final face = faces[page.fonts[role.name]];
       if (face != null) result = result.withFace(role, face);
     }
+    if (element == null) return result;
+    for (final role in DafFontRole.values) {
+      final face = faces[element.fonts[role.name]];
+      if (face != null) result = result.withFace(role, face);
+    }
     return result;
   }
 
-  /// The font names [page] asks for that [faces] does not have. Those roles are drawn with [fonts], so
-  /// the page's lines may not keep their measured widths; a host can decline such a page instead.
+  /// The font names [page] and its elements ask for that [faces] does not have. Those roles are drawn
+  /// with the page's or the host's fonts, so the lines may not keep their measured widths; a host can
+  /// decline such a page instead.
   Set<String> missingFaces(DafPage page) => {
     for (final name in page.fonts.values)
       if (!faces.containsKey(name)) name,
+    for (final element in page.elements)
+      for (final name in element.fonts.values)
+        if (!faces.containsKey(name)) name,
   };
 
   DafStyle copyWith({DafFonts? fonts, Map<String, DafFace>? faces, Color? paper, Color? ink, bool? showPageBorder}) =>

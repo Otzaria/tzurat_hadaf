@@ -82,7 +82,8 @@ compression it does not know.
   The names are agreed between the generator and the display program. A role left out uses the display
   program's font. A display program draws a named font only if it has that font, and otherwise uses its own
   font for the role (the lines may then not keep their measured widths). Role names a reader does not know
-  are ignored; a value that is not a non-empty string makes the page invalid.
+  are ignored; a value that is not a non-empty string makes the page invalid. An element may carry its own
+  `fonts` (see [Element](#element)).
 - **Required page keys:** `v`, `tract`, `page`, `w`, `h`, `boldEm`, `leadEm`, `els` (`els` may be empty: two
   pages of the Shas are blank). `srcs`, `stretch`, `rashiEm`, `track` and `fonts` are optional. A reader refuses a page whose `v` is not an integer it knows.
 
@@ -108,12 +109,18 @@ An element is one positioned line, heading or header of the page. Elements are i
 | `short` | string | short-line marker |
 | `dk` | string | margin lines: the commentary kind (`rc`, `to`, `em`, `rg`, `mh`, `gl`, `ty`, `tr`, `rn`, `rz`, `sm`, `rs`, ...); not drawn |
 | `db` | integer | margin lines: the number of the margin block on the page; not drawn |
+| `fonts` | object | optional: the fonts of this element's runs, by role, as in the page's `fonts` |
 | `runs` | array | the inline content |
 
 - Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
 - Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
   `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm`/`track` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
   and `db` are integers.
+- **`fonts`** (optional object): the same shape and rules as the page's `fonts`, for example
+  `{"rashi": "Mekorot-Medium"}` on a line set smaller in a heavier face. A role it names replaces the page's font
+  for that role in this element only; a role it leaves out uses the page's `fonts`, and then the display
+  program's font. A named font the display program does not have falls back the same way. The element is
+  measured and drawn with the same fonts. Other elements keep the page's fonts.
 - Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
   `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`. A reader ignores tokens it does not know.
 
