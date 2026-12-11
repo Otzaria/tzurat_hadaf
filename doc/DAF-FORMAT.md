@@ -195,6 +195,9 @@ whitespace set: U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
 U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
 Other characters, including U+001C–U+001F, count as content; the reference is
 preserved verbatim. This definition does not depend on host-language trimming.
+The same whitespace set defines empty alternative text: at least one run must
+contain a character outside it. Alternative runs are preserved verbatim; the
+2048-unit limit applies only to the source reference.
 
 The reference must be well-formed Unicode: an unpaired UTF-16 surrogate is
 rejected, while a valid pair is accepted and counts as two code units. Unpaired

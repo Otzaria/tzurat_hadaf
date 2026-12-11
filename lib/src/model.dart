@@ -60,10 +60,12 @@ class DafDiagram {
   /// Public scan reference identifying the original figure.
   final String source;
 
-  static final _invalidSource = RegExp(
-    r'^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$|[\uD800-\uDFFF]',
+  static final _blankText = RegExp(
+    r'^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$',
     unicode: true,
   );
+
+  static final _unpairedSurrogate = RegExp(r'[\uD800-\uDFFF]', unicode: true);
 
   static DafDiagram parse(Object? value, String where) {
     if (value is! Map<String, dynamic>) throw DafFormatException('$where: invalid diagram');
@@ -75,7 +77,8 @@ class DafDiagram {
     if (encoded is! String ||
         encoded.length != ((length + 2) ~/ 3) * 4 ||
         source is! String ||
-        _invalidSource.hasMatch(source) ||
+        _blankText.hasMatch(source) ||
+        _unpairedSurrogate.hasMatch(source) ||
         source.length > 2048) {
       throw DafFormatException('$where: invalid diagram data or source');
     }
@@ -361,7 +364,9 @@ class DafPage {
       if (!c.contains('diagram') ||
           c.any((v) => const ['line', 'head', 'header'].contains(v)) ||
           runs.isEmpty ||
-          runs.every((r) => r is List && r.isNotEmpty && r[0] is String && (r[0] as String).trim().isEmpty)) {
+          runs.every(
+            (r) => r is List && r.isNotEmpty && r[0] is String && DafDiagram._blankText.hasMatch(r[0] as String),
+          )) {
         throw DafFormatException('$where: a diagram requires its own class and alternative text');
       }
       for (final k in const ['l', 't', 'w', 'h']) {

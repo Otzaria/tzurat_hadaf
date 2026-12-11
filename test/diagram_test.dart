@@ -5,6 +5,21 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
+final diagramWhitespace = [
+  for (var c = 9; c <= 13; c++) c,
+  0x20,
+  0x85,
+  0xA0,
+  0x1680,
+  for (var c = 0x2000; c <= 0x200A; c++) c,
+  0x2028,
+  0x2029,
+  0x202F,
+  0x205F,
+  0x3000,
+  0xFEFF,
+];
+
 Map<String, dynamic> diagramPage() => {
   'v': 2,
   'tract': 'T',
@@ -56,20 +71,6 @@ void main() {
   });
 
   test('source reference uses UTF-16 boundaries and explicit whitespace', () {
-    final whitespace = [
-      for (var c = 9; c <= 13; c++) c,
-      0x20,
-      0x85,
-      0xA0,
-      0x1680,
-      for (var c = 0x2000; c <= 0x200A; c++) c,
-      0x2028,
-      0x2029,
-      0x202F,
-      0x205F,
-      0x3000,
-      0xFEFF,
-    ];
     final cases = <(String, bool)>[
       ('x' * 2048, true),
       ('x' * 2049, false),
@@ -84,8 +85,8 @@ void main() {
       (jsonDecode(r'"\ud83d\uddbc"') as String, true),
       (jsonDecode('"${r'\ud83d\uddbc' * 1024}"') as String, true),
       (jsonDecode('"${r'\ud83d\uddbc' * 1024}x"') as String, false),
-      for (final cp in whitespace) (String.fromCharCode(cp), false),
-      for (final cp in whitespace) ('${String.fromCharCode(cp)}x${String.fromCharCode(cp)}', true),
+      for (final cp in diagramWhitespace) (String.fromCharCode(cp), false),
+      for (final cp in diagramWhitespace) ('${String.fromCharCode(cp)}x${String.fromCharCode(cp)}', true),
       for (final cp in [0x1C, 0x1D, 0x1E, 0x1F, 0x180E, 0x200B]) (String.fromCharCode(cp), true),
     ];
     for (final (source, accepted) in cases) {
@@ -93,6 +94,29 @@ void main() {
       payload['els'][0]['diagram']['source'] = source;
       if (accepted) {
         expect(DafPage.fromJson(payload).elements.single.diagram!.source, source);
+      } else {
+        expect(() => DafPage.fromJson(payload), throwsA(isA<DafFormatException>()));
+      }
+    }
+  });
+
+  test('alternative text uses the source whitespace contract across runs', () {
+    final allWhite = String.fromCharCodes(diagramWhitespace);
+    final cases = <(List<String>, bool)>[
+      ([], false),
+      for (final cp in [0x1C, 0x1D, 0x1E, 0x1F]) ([String.fromCharCode(cp)], true),
+      (['', allWhite, ''], false),
+      for (final cp in diagramWhitespace) ([String.fromCharCode(cp)], false),
+      for (final cp in diagramWhitespace) (['', String.fromCharCode(cp), 'א', allWhite], true),
+      for (final cp in [0x1C, 0x1D, 0x1E, 0x1F, 0x180E, 0x200B]) (['', allWhite, String.fromCharCode(cp), ''], true),
+    ];
+    for (final (texts, accepted) in cases) {
+      final payload = diagramPage();
+      payload['els'][0]['runs'] = [
+        for (final text in texts) [text, <String>[]],
+      ];
+      if (accepted) {
+        expect(DafPage.fromJson(payload).elements.single.runs.map((r) => r.text), texts);
       } else {
         expect(() => DafPage.fromJson(payload), throwsA(isA<DafFormatException>()));
       }
