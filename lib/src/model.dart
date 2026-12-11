@@ -60,6 +60,11 @@ class DafDiagram {
   /// Public scan reference identifying the original figure.
   final String source;
 
+  static final _invalidSource = RegExp(
+    r'^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$|[\uD800-\uDFFF]',
+    unicode: true,
+  );
+
   static DafDiagram parse(Object? value, String where) {
     if (value is! Map<String, dynamic>) throw DafFormatException('$where: invalid diagram');
     final w = value['w'], h = value['h'], encoded = value['bits'], source = value['source'];
@@ -70,7 +75,7 @@ class DafDiagram {
     if (encoded is! String ||
         encoded.length != ((length + 2) ~/ 3) * 4 ||
         source is! String ||
-        source.trim().isEmpty ||
+        _invalidSource.hasMatch(source) ||
         source.length > 2048) {
       throw DafFormatException('$where: invalid diagram data or source');
     }

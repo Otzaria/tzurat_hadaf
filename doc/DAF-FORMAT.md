@@ -184,7 +184,18 @@ One means ink, zero means transparent; ink comes from the reader theme.
 For example a 3×2 mask with rows `101` and `111` has `bits:"oOA="`.
 
 Limits per diagram: 1024 pixels per side, 262144 pixels, 8192 horizontal ink spans,
-and 2048 characters in the source reference. Limits per page: 16 diagrams,
+and 2048 UTF-16 code units in the source reference. Limits per page: 16 diagrams,
 1048576 pixels and 32768 spans. Placement must remain within the page.
 Malformed data and nonzero row padding are rejected before drawing. Preparation
 builds span paths once; all later frames reuse them, including zoom snapshots.
+
+The source reference is limited to 2048 UTF-16 code units (a non-BMP character
+counts as two). It must contain at least one character outside this explicit
+whitespace set: U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
+U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
+Other characters, including U+001C–U+001F, count as content; the reference is
+preserved verbatim. This definition does not depend on host-language trimming.
+
+The reference must be well-formed Unicode: an unpaired UTF-16 surrogate is
+rejected, while a valid pair is accepted and counts as two code units. Unpaired
+surrogates cannot be persisted in the library's UTF-8 payload and hash storage.
