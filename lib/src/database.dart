@@ -32,7 +32,7 @@ class DafDatabase {
   }
 
   /// Opens [path] read-only and checks `meta`: `format` must be [kDafFormatName],
-  /// `version` must be [kDafFormatVersion], `compression` must be `zstd`.
+  /// `version` must be [kDafFormatVersion] or [kDafDiagramFormatVersion], `compression` must be `zstd`.
   /// Throws [DafVersionException] for an unknown version, [DafFormatException] otherwise.
   static DafDatabase open(String path, {DafDecompressor? decompressor}) {
     final sq.Database db;
@@ -53,7 +53,9 @@ class DafDatabase {
       if (meta['format'] != kDafFormatName) {
         throw DafFormatException('meta.format is "${meta['format']}", expected "$kDafFormatName"');
       }
-      if (meta['version'] != '$kDafFormatVersion') throw DafVersionException(meta['version']);
+      if (meta['version'] != '$kDafFormatVersion' && meta['version'] != '$kDafDiagramFormatVersion') {
+        throw DafVersionException(meta['version']);
+      }
       final comp = meta['compression'];
       if (comp != 'zstd') throw DafFormatException('unsupported or missing compression "$comp"');
       try {

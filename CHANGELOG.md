@@ -1,3 +1,8 @@
+## 0.8.0
+
+* Add bounded, source-backed monochrome diagram elements in page format v2.
+* Preserve v1 rendering and text selection; expose diagram alternative text to screen readers.
+
 ## 0.7.0
 
 - New optional page key `track` (`DafPage.track`, default 0: off): a justified line narrower than its target first
