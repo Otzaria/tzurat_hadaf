@@ -110,6 +110,7 @@ An element is one positioned line, heading or header of the page. Elements are i
 | `jc` | string | content alignment (`flex-start` on drop words) |
 | `dw` | number | target width of the line, % of page width |
 | `df` | number | expected squeeze of the line |
+| `track` | number | optional local justified-line tracking budget in em; absent or null inherits the page budget; zero disables it |
 | `ink` | number | ink width hint |
 | `short` | string | short-line marker |
 | `dk` | string | margin lines: the commentary kind (`rc`, `to`, `em`, `rg`, `mh`, `gl`, `ty`, `tr`, `rn`, `rz`, `sm`, `rs`, ...); not drawn |
@@ -118,6 +119,10 @@ An element is one positioned line, heading or header of the page. Elements are i
 | `runs` | array | the inline content |
 
 - Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
+- Element `track` uses the page's existing tracking rules, but is clamped independently to 0–0.5 em
+  (`kDafMaxElementTrack`); the page cap stays 0.08 em. It must be finite and numeric when non-null.
+  It does not activate tracking for headings, nonjustified lines or lines without word spaces.
+  A non-null value needs renderer 0.9.0 or newer even when zero, since older readers ignore it.
 - Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
   `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm`/`track` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
   and `db` are integers.

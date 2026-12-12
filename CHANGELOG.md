@@ -1,3 +1,10 @@
+## 0.9.0
+
+- Add optional element `track`: a local justified-line tracking budget, clamped to 0–0.5 em.
+  Zero disables tracking locally; absent or null inherits the unchanged page budget (capped at 0.08 em).
+  Nonnumeric or nonfinite values are invalid. Nonjustified lines and headings retain their existing behavior.
+  Page payload versions and storage formats are unchanged; a non-null local key requires renderer 0.9.0.
+
 ## 0.8.0
 
 * Add bounded, source-backed monochrome diagram elements in page format v2.

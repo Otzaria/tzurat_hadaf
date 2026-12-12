@@ -130,6 +130,7 @@ class DafElement {
     this.justifyContent,
     this.dataW,
     this.dataF,
+    this.track,
     this.ink,
     this.short,
     this.commentaryKind,
@@ -152,6 +153,10 @@ class DafElement {
   final double? dataW;
 
   final double? dataF;
+
+  /// Optional justified-line tracking budget in em; null inherits the page's budget.
+  /// Clamped to 0–`kDafMaxElementTrack`; zero disables tracking for this element.
+  final double? track;
 
   /// `data-ink`.
   final double? ink;
@@ -351,6 +356,8 @@ class DafPage {
       throw DafFormatException('els[$i] must be an object');
     }
     final where = 'els[$i]';
+    final track = _optNum(e, 'track', where);
+    if (track != null && !track.isFinite) throw DafFormatException('$where: "track" must be finite');
     final c = e['c'];
     if (c is! List || c.any((x) => x is! String)) {
       throw DafFormatException('$where: "c" must be an array of strings');
@@ -394,6 +401,7 @@ class DafPage {
       justifyContent: _optStr(e, 'jc', where),
       dataW: _optNum(e, 'dw', where),
       dataF: _optNum(e, 'df', where),
+      track: track,
       ink: _optNum(e, 'ink', where),
       short: _optStr(e, 'short', where),
       commentaryKind: _optStr(e, 'dk', where),
