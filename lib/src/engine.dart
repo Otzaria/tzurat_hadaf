@@ -28,6 +28,9 @@ const double kDafMinRashiEm = 0.5;
 /// between the letters of a word.
 const double kDafMaxTrack = 0.08;
 
+/// The cap of an element's local tracking budget, in em.
+const double kDafMaxElementTrack = 0.5;
+
 /// A line whose letters were squeezed below [kDafSqueezeFloor] (see `DafLayout.squeezedLines`).
 class DafSqueezedLine {
   const DafSqueezedLine(this.element, this.scaleX, this.squeeze);
@@ -634,11 +637,12 @@ class Engine {
         f = target / nat;
         _overflow++;
       } else if (spaces > 0 && nat * f < target) {
-        // tracking up to the page's track, then the stretch, then the word spaces
-        final em = maxTrack > 0 ? trackEm(ps) : 0.0;
+        // tracking up to the element's or page's budget, then stretch, then word spaces
+        final budget = el.track?.clamp(0.0, kDafMaxElementTrack) ?? maxTrack;
+        final em = budget > 0 ? trackEm(ps) : 0.0;
         if (em > 0) {
           final need = (target / f - nat) / em;
-          tr = math.min(maxTrack, need);
+          tr = math.min(budget, need);
           filled = tr == need;
           filledW = nat + tr * em;
           _tracked++;

@@ -194,6 +194,9 @@ prepared.dispose();
   the rest; only Hebrew letters without marks that follow a letter of the same word are spaced, so nikud and
   ta'amim stay on their letters; centered/single/drop-word/ragged lines; loose margin lines, justified up to
   a word gap of 1.25 em and right-aligned beyond it; heading fit).
+  An element can override the page budget with `track` (`DafElement.track`, clamped to
+  0–`kDafMaxElementTrack` = 0.5 em); zero disables it locally, absent or null inherits the page budget.
+  This changes only the budget of the existing justification path; a non-null value requires renderer 0.9.0.
 - `DafLayout.squeezedLines`: the lines squeezed below `kDafSqueezeFloor` (0.92) of their usual width
   (`DafSqueezedLine`: element, scaleX, squeeze), for finding line breaks in the data that need fixing.
   The floor does not limit the squeeze: a line always stays inside its target width.
