@@ -1,7 +1,10 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/rendering.dart' show Matrix4;
 
+import 'decoration.dart';
 import 'engine.dart';
 import 'frame_painter.dart';
 import 'diagram_painter.dart';
@@ -316,26 +319,102 @@ class DafPreparedPage {
   /// Paints paper and content into [dst], scaled from page coordinates.
   ///
   /// With [visible] (in the coordinates of [dst]), only the elements that can paint
-  /// inside it are drawn, and the paper is drawn only there.
-  void paintPage(Canvas canvas, Rect dst, {Rect? visible}) {
+  /// inside it are drawn, and the paper is drawn only there. [decorations] are painted
+  /// under the text, or over it ([DafDecoration.aboveText]); without them nothing more is drawn.
+  void paintPage(Canvas canvas, Rect dst, {Rect? visible, List<DafDecoration> decorations = const []}) {
     canvas.drawRect(visible == null ? dst : dst.intersect(visible), Paint()..color = style.paper);
     if (_disposed) return;
     canvas.save();
     canvas.translate(dst.left, dst.top);
     final k = dst.width / layout.width;
     if (k != 1) canvas.scale(k, k);
-    paintContent(
-      canvas,
-      visible: visible == null
-          ? null
-          : Rect.fromLTRB(
-              (visible.left - dst.left) / k,
-              (visible.top - dst.top) / k,
-              (visible.right - dst.left) / k,
-              (visible.bottom - dst.top) / k,
-            ),
-    );
+    final local = visible == null
+        ? null
+        : Rect.fromLTRB(
+            (visible.left - dst.left) / k,
+            (visible.top - dst.top) / k,
+            (visible.right - dst.left) / k,
+            (visible.bottom - dst.top) / k,
+          );
+    if (decorations.isNotEmpty) _paintDecorations(canvas, decorations, above: false, visible: local);
+    paintContent(canvas, visible: local);
+    if (decorations.isNotEmpty) _paintDecorations(canvas, decorations, above: true, visible: local);
     canvas.restore();
+  }
+
+  /// The transform [paintPage] applies to page coordinates for [dst]: a translation to
+  /// `dst.topLeft` and a uniform scale of `dst.width / layoutWidth`.
+  Matrix4 paintTransform(Rect dst) {
+    final k = dst.width / layout.width;
+    return Matrix4.translationValues(dst.left, dst.top, 0)..multiply(Matrix4.diagonal3Values(k, k, 1));
+  }
+
+  // ---- decorations ----
+
+  final _decorationRects = <DafDecoration, List<Rect>>{};
+
+  /// The rectangles (page coordinates) [decoration] paints: for [DafDecorationStyle.fill] the character
+  /// boxes ([boxesForRange]); for [DafDecorationStyle.underline] a thin bar under each stretch of the range
+  /// on its line; for [DafDecorationStyle.outline] the box of each stretch, to stroke. Empty if the
+  /// element is not drawn. Computed once per decoration.
+  List<Rect> decorationRects(DafDecoration decoration) {
+    if (_disposed) return const [];
+    final cached = _decorationRects[decoration];
+    if (cached != null) return cached;
+    final r = decoration.range;
+    final boxes = boxesForRange(r.element, r.start, r.end);
+    final List<Rect> out;
+    if (boxes.isEmpty || decoration.style == DafDecorationStyle.fill) {
+      out = boxes;
+    } else {
+      final d = _find(r.element)!;
+      final spans = _mergeBoxes(boxes);
+      if (decoration.style == DafDecorationStyle.outline) {
+        out = spans;
+      } else {
+        final t = math.max(0.5, _underlineEm * d.item.baseSize);
+        final y = d.item.baseline + _underlineOffsetEm * d.item.baseSize;
+        out = [
+          for (final b in spans)
+            Rect.fromLTRB(b.left, math.min(y, b.bottom - t), b.right, math.min(y, b.bottom - t) + t),
+        ];
+      }
+    }
+    if (_decorationRects.length >= 1024) _decorationRects.clear();
+    return _decorationRects[decoration] = List.unmodifiable(out);
+  }
+
+  static const _underlineEm = 0.06, _underlineOffsetEm = 0.14, _outlineWidth = 1.0;
+
+  /// Joins boxes that touch or overlap on the same line into one rectangle each.
+  static List<Rect> _mergeBoxes(List<Rect> boxes) {
+    final sorted = [...boxes]..sort((a, b) => a.left.compareTo(b.left));
+    final out = <Rect>[];
+    for (final b in sorted) {
+      final last = out.isEmpty ? null : out.last;
+      if (last != null && b.left <= last.right + 0.5 && b.top < last.bottom && b.bottom > last.top) {
+        out[out.length - 1] = last.expandToInclude(b);
+      } else {
+        out.add(b);
+      }
+    }
+    return out;
+  }
+
+  void _paintDecorations(Canvas canvas, List<DafDecoration> decorations, {required bool above, Rect? visible}) {
+    for (final d in decorations) {
+      if (d.aboveText != above) continue;
+      final paint = Paint()..color = d.color;
+      if (d.style == DafDecorationStyle.outline) {
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _outlineWidth;
+      }
+      for (final r in decorationRects(d)) {
+        if (visible != null && !r.overlaps(visible.inflate(_outlineWidth))) continue;
+        canvas.drawRect(r, paint);
+      }
+    }
   }
 
   /// Converts a point in a widget of [widgetSize] showing this page to page coordinates.
@@ -507,6 +586,7 @@ class DafPreparedPage {
     if (_disposed) return;
     _disposed = true;
     _paragraphs = 0;
+    _decorationRects.clear();
     for (final ch in _chunks) {
       ch.picture.dispose();
     }

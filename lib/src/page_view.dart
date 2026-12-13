@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'decoration.dart';
 import 'prepared_page.dart';
 
 /// What a [DafPageView] shows while the zoom changes (a pinch, a wheel zoom, an
@@ -153,9 +155,14 @@ class DafPageView extends LeafRenderObjectWidget {
     this.scaleSnapshot = DafScaleSnapshot.never,
     this.semanticsLabel,
     this.semanticsIncludeText = false,
+    this.decorations = const [],
   });
 
   final DafPreparedPage page;
+
+  /// Marks on the page's text, painted under or over it ([DafDecoration]). A new list with the same
+  /// decorations does not repaint; a changed one repaints the page (replaying its recorded drawing).
+  final List<DafDecoration> decorations;
 
   /// The visible part and the scale; null paints the whole page.
   final DafViewport? viewport;
@@ -183,6 +190,7 @@ class DafPageView extends LeafRenderObjectWidget {
     devicePixelRatio: viewport == null ? 1.0 : _dpr(context),
     semanticsLabel: semanticsLabel,
     semanticsIncludeText: semanticsIncludeText,
+    decorations: decorations,
   );
 
   @override
@@ -192,7 +200,8 @@ class DafPageView extends LeafRenderObjectWidget {
     ..scaleSnapshot = scaleSnapshot
     ..devicePixelRatio = viewport == null ? 1.0 : _dpr(context)
     ..semanticsLabel = semanticsLabel
-    ..semanticsIncludeText = semanticsIncludeText;
+    ..semanticsIncludeText = semanticsIncludeText
+    ..decorations = decorations;
 }
 
 /// The render object behind [DafPageView].
@@ -204,7 +213,9 @@ class RenderDafPage extends RenderBox {
     this.devicePixelRatio = 1.0,
     String? semanticsLabel,
     bool semanticsIncludeText = false,
-  }) : _semanticsLabel = semanticsLabel, // ignore: prefer_initializing_formals
+    List<DafDecoration> decorations = const [],
+  }) : _decorations = decorations, // ignore: prefer_initializing_formals
+       _semanticsLabel = semanticsLabel, // ignore: prefer_initializing_formals
        _semanticsIncludeText = semanticsIncludeText, // ignore: prefer_initializing_formals
        _viewport = viewport, // ignore: prefer_initializing_formals
        _scaleSnapshot = scaleSnapshot; // ignore: prefer_initializing_formals
@@ -248,6 +259,17 @@ class RenderDafPage extends RenderBox {
     _dropSnapshot();
     if (_semanticsIncludeText) markNeedsSemanticsUpdate();
     relayout ? markNeedsLayout() : markNeedsPaint();
+  }
+
+  List<DafDecoration> _decorations;
+
+  /// See [DafPageView.decorations].
+  List<DafDecoration> get decorations => _decorations;
+  set decorations(List<DafDecoration> d) {
+    if (identical(d, _decorations) || listEquals(d, _decorations)) return;
+    _decorations = d;
+    _dropSnapshot();
+    markNeedsPaint();
   }
 
   String? _semanticsLabel;
@@ -453,7 +475,7 @@ class RenderDafPage extends RenderBox {
     final c = Canvas(rec);
     c.scale(s, s);
     c.translate(-r.left, -r.top);
-    _page.paintPage(c, Offset.zero & _pageSize, visible: r);
+    _page.paintPage(c, Offset.zero & _pageSize, visible: r, decorations: _decorations);
     final pic = rec.endRecording();
     _snap = pic.toImageSync(w, h);
     pic.dispose();
@@ -499,7 +521,7 @@ class RenderDafPage extends RenderBox {
     final v = _visibleOnPage();
     final cut = v == null || _area(v) <= 0 ? null : _cutFor(v);
     _cut = cut;
-    _page.paintPage(context.canvas, full, visible: cut?.shift(offset));
+    _page.paintPage(context.canvas, full, visible: cut?.shift(offset), decorations: _decorations);
     _paintPageBorder(context.canvas, full);
   }
 

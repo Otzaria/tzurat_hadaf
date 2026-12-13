@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'decoration.dart';
 import 'page_view.dart';
 import 'prepared_page.dart';
 import 'selection.dart';
@@ -18,6 +19,7 @@ class DafSelectablePage extends StatelessWidget {
     this.semanticsLabel,
     this.anchorHandleLabel = 'תחילת הבחירה',
     this.extentHandleLabel = 'סוף הבחירה',
+    this.decorations = const [],
   });
   final DafPreparedPage page;
   final int index;
@@ -34,6 +36,10 @@ class DafSelectablePage extends StatelessWidget {
   /// The screen-reader labels of the selection handles at [DafSelectionController.anchor] and
   /// [DafSelectionController.extent].
   final String anchorHandleLabel, extentHandleLabel;
+
+  /// The host's marks on the page's text (search hits, anchors), independent of the selection
+  /// ([DafPageView.decorations]).
+  final List<DafDecoration> decorations;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -91,7 +97,13 @@ class DafSelectablePage extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            DafPageView(page: page, viewport: viewport, semanticsLabel: semanticsLabel, semanticsIncludeText: true),
+            DafPageView(
+              page: page,
+              viewport: viewport,
+              semanticsLabel: semanticsLabel,
+              semanticsIncludeText: true,
+              decorations: decorations,
+            ),
             Positioned.fill(
               child: IgnorePointer(child: CustomPaint(painter: _SelectionPainter(rects, color.withValues(alpha: .28)))),
             ),

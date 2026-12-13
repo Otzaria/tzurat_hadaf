@@ -3,6 +3,7 @@ library;
 
 export 'src/book_turn.dart' show DafBookTurn, DafBookTurnController;
 export 'src/continuous_view.dart' show DafContinuousController, DafContinuousView;
+export 'src/decoration.dart' show DafDecoration, DafDecorationStyle;
 export 'src/selection.dart';
 export 'src/selectable_page.dart';
 
