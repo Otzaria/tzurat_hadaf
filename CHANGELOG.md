@@ -1,3 +1,34 @@
+## 0.10.0
+
+- Layout export for redrawing a page elsewhere, such as a vector PDF with the host's own shaper and fonts:
+  `DafPreparedPage.exportLayout()` (`DafLayoutExport`) gives, per drawn element, its box, baseline, scaleX and
+  paragraph origin, and per run the text drawn, role, resolved font family and fallbacks, weight, font size,
+  letter and word spacing, mark flag, color, baseline, and the box of every grapheme cluster and word as the
+  painting paragraph lays them out; also the header frames (tiles of the frame art as rectangles, circles and
+  quadratic paths) and the diagrams (rectangle, 1-bit mask, `alphaMask()`, alternative text). Computed on the
+  first call and kept until `dispose`. `paintTransform(dst)` is the transform `paintPage` applies.
+- Decorations: `DafDecoration` (a `DafTextRange`, a color, `DafDecorationStyle.fill`, `underline` or
+  `outline`, under or over the text) on `DafPageView.decorations`, `DafSelectablePage.decorations` and
+  `paintPage(decorations:)`, independent of the selection; `DafPreparedPage.decorationRects`. An equal list does
+  not repaint. Without decorations a page paints exactly as in 0.9.0.
+- `DafTextIndex.find(query, {normalize, stream})`: matches in a page's streams, wrapping from line to line,
+  skipping reference marks, with a per-cluster normalizer to ignore nikud, ta'amim or punctuation
+  (`DafTextMatch`). `rangesForSource` maps a source line and word range to page ranges, `sourcesForRange` maps
+  a page range back to source words (`DafSourceRange`), and `rangesBetween` splits two positions into ranges.
+  `DafSourceSpan.sourceIndex`.
+- Selection: `selectWordAt`, `selectLineAt`, `selectParagraphAt` (the run's source segment), `selectAll` (a
+  stream of a page), `selectPage` (every stream), `moveFocus` by `DafTextGranularity.character`, `word`,
+  `line`, `lineBoundary` or `stream` in reading order, with or without extending, `start`/`end`,
+  `selectedPage` and `indexOf`.
+- `DafHit` tells the run's text and source (`runText`, `runSource`, `source`), the source word at the point
+  (`sourceWord`) and whether the point is on a character (`isOverText`).
+- `DafSelectablePage.semanticsLabel`, `anchorHandleLabel` and `extentHandleLabel` (the Hebrew labels stay the
+  defaults).
+- `kDafRendererVersion`, `kDafMaxPageFormatVersion` and `dafRendererSupports(minimum)`, so a host can refuse an
+  edition that needs a newer renderer.
+- The header frame is painted from the same shapes the export gives (pixel for pixel as before). Page payload
+  versions and storage formats are unchanged.
+
 ## 0.9.0
 
 - Add optional element `track`: a local justified-line tracking budget, clamped to 0–0.5 em.

@@ -3,8 +3,8 @@
 A Flutter package that displays a page of the Vilna Talmud ("tzurat hadaf") from the
 tzurat-hadaf page data format, version 1. It reads the page database, lays the page out
 exactly as the data lays it out, and paints it as vector text:
-sharp at any zoom, recolorable for dark mode, and with a hit-test API for future search
-highlighting and selection.
+sharp at any zoom, recolorable for dark mode, with hit testing, text selection, search highlighting
+(decorations) and a layout export for redrawing pages elsewhere (vector PDF).
 
 The package is generic: no app-specific code, no state-management dependency.
 
@@ -205,7 +205,7 @@ prepared.dispose();
   does). Call `dispose()` when done.
 - Pages are laid out at `layoutWidth` (default `kDafLayoutWidth` = 1000 logical px) and drawn
   scaled to the widget's size.
-- `DafPageView(page: prepared, {viewport, scaleSnapshot, semanticsLabel, semanticsIncludeText})`: a leaf
+- `DafPageView(page: prepared, {viewport, scaleSnapshot, semanticsLabel, semanticsIncludeText, decorations})`: a leaf
   render object; takes the available width (and fits into a bounded height), paints paper, frame and
   text. It is a repaint boundary and stays sharp under transforms.
 - Accessibility: with `semanticsLabel` (e.g. the tractate and page) the page view is one semantics node
@@ -218,7 +218,7 @@ prepared.dispose();
   0.4–0.6 ms to replay); the cache does it in the background, under Impeller only (under Skia it
   costs ~70 MB of peak memory for 1 ms). `isDrawingPrepared`, `recordMicros`,
   `DafPreparedPage.replayRecordedDrawing` (measurement switch).
-- `paintPage(canvas, dst, {visible})` / `paintContent(canvas, {visible})`: with `visible`, only the
+- `paintPage(canvas, dst, {visible, decorations})` / `paintContent(canvas, {visible})`: with `visible`, only the
   lines whose ink can reach it are drawn (`lastPaintedCount`, `lastPaintUsedRecording`).
 
 **Painting only what is visible, and zooming** (`DafViewport`, `DafScaleSnapshot`)
@@ -264,11 +264,96 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 `DafFontMetrics.fromFontData`, `probe`, `baseline({sizeAdjust})` (see Fonts).
 
 **Hit testing** (page coordinates = logical px at `layoutWidth`)
-- `hitTest(point)` returns `DafHit(element, run, offset, runOffset, isMark)`, or null outside every
-  element box. `offset` is a UTF-16 offset into `DafElement.text`.
+- `hitTest(point, {stream, nearest})` returns `DafHit(element, run, offset, runOffset, isMark, runText, runSource,
+  source, sourceWord, isOverText)`, or null outside every element box. `offset` is a UTF-16 offset into
+  `DafElement.text`. `source` is the run's `DafTextSource` (from `srcs`), `sourceWord` the word at the point in
+  that source (`DafRunSource.firstWord` plus the words of the run before it), `isMark` and `runText` tell a
+  reference mark and its letter (make it tappable), and `isOverText` is true only on a character's box, not on
+  the empty room of a short or centered line's box (show a text cursor only then).
 - `boxesForRange(element, start, end)`: rectangles covering a character range of one element.
 - `elementRect(element)`, `drawnElements`, `toPage(local, widgetSize)`, `fromPage(...)`,
   `RenderDafPage.toPage(local)`.
+
+**Text, search and sources** (`DafTextIndex`, built from a `DafPage`; no layout needed)
+- Text coordinates everywhere are an element index and UTF-16 offsets into its `DafElement.text`
+  (`DafTextRange(element, start, end)`, `DafTextPosition`), the same as `DafHit.offset` and `boxesForRange`.
+- `find(query, {normalize, stream})`: every occurrence, as `DafTextMatch(stream, ranges)`. A stream's lines
+  are searched as one text joined by spaces, so a match wraps from line to line (one range per line); runs of
+  white space count as one space and reference marks are skipped. `normalize` is called per grapheme cluster
+  (and on the query) to ignore nikud, ta'amim or punctuation the way the host's search does: return the bare
+  letter, or '' to drop the cluster.
+- `rangesForSource({ref, lineIndex, title, sourceIndex, wordStart, wordEnd})`: where a source anchor (a line
+  of the source book, optionally words [wordStart, wordEnd)) is on the page. `sourcesForRange(range)`: the
+  other way, `DafSourceRange(source, sourceIndex, wordStart, wordEnd)` per source. Words are counted per run
+  from `DafRunSource.firstWord` (the word its first letter belongs to), one more per later word of the run.
+- `rangesBetween(start, end)`: the ranges between two positions of a stream, in stream order.
+
+**Selection** (`DafSelectionController`)
+- `begin`, `extend`, `extendGlyph`, `clear`; `anchor`/`extent` as set, `start`/`end` (and `ordered`) in
+  reading order; `ranges(page)`, `selectedText()`, `selectedSources()`, `indexOf(page)`.
+- Clicks: `selectWordAt` (double click), `selectLineAt` and `selectParagraphAt` (triple click; a paragraph is
+  the stream's text from the same source segment as the clicked run, else the line).
+- `selectAll(page, {stream})` selects a stream on a page; `selectPage(page)` every stream of it
+  (`selectedPage`; its text gives one stream per line).
+- Keys: `moveFocus(DafTextGranularity.character | word | line | lineBoundary | stream, forward:, extend:)`
+  moves the extent in reading order (forward = toward the end of the text, which is to the left: map
+  ArrowLeft to `forward: true`); without `extend` the selection collapses there. Lines are the stream's next
+  or previous line in reading order (logical, not visual). A move crosses to a neighbouring page only when it
+  is registered.
+
+**Decorations** (`DafDecoration`, `DafDecorationStyle`)
+- `DafDecoration(range:, color:, style: fill | underline | outline, aboveText: false)`: a host mark on a
+  `DafTextRange` (search hits, commentary anchors, notes), independent of the selection.
+- `DafPageView(decorations:)`, `DafSelectablePage(decorations:)` and `paintPage(..., decorations:)` paint them
+  under the text (between paper and ink) or over it. An equal list does not repaint; a changed one repaints
+  the page view, which replays the recorded drawing. Without decorations nothing more is drawn (the page
+  paints exactly as before). `DafPreparedPage.decorationRects(decoration)` gives the rectangles in page
+  coordinates (computed once per decoration), e.g. to draw the same marks into a PDF.
+
+**Accessibility**: `DafSelectablePage(semanticsLabel:, anchorHandleLabel:, extentHandleLabel:)`: the page's label
+for screen readers (e.g. "ברכות ב ע"א") and the selection handles' labels (default "תחילת הבחירה" and
+"סוף הבחירה").
+
+**Versions**: `kDafRendererVersion` (the package version, '0.10.0'), `kDafMaxPageFormatVersion` (the highest page
+`v` it reads, 2) and `dafRendererSupports(minimum)`: an edition whose recipe needs a newer renderer
+(`dafRendererSupports(edition.minRenderer) == false`) can be refused before its pages are drawn differently.
+
+## Exporting the layout
+
+`DafPreparedPage.exportLayout()` returns everything the page paints, read-only, so a host can draw the page
+again elsewhere, for example into a vector PDF with its own OpenType shaper and embedded fonts. It is
+computed on the first call (never while painting) and kept until `dispose()`.
+
+All coordinates are page coordinates (logical px at `layoutWidth`, x from the left, y from the top):
+`DafLayoutExport.size` is the page size, and `paintTransform(dst)` is the transform `paintPage` applies to
+draw it into `dst` (a translation and a uniform scale of `dst.width / layoutWidth`). Draw, in order:
+
+1. `frames`: the ornamental frame of a tractate-opening header. Each `DafFrameTile` draws the region `source`
+   of the 90-unit art (`DafExportFrame.art`: `DafFrameRect`, `DafFrameCircle`, `DafFramePath` of quadratic
+   Béziers, stroked with `strokeWidth` or filled) scaled into `destination` and clipped to it. The scale can
+   differ in x and y and applies to the strokes.
+2. `diagrams`: `DafExportDiagram.mask` (1 bit per pixel, MSB first, rows byte-aligned, 1 = ink, which a PDF
+   image mask takes as it is; `alphaMask()` gives 8-bit alpha) scaled into `rect`, in ink; `altText` is the
+   alternative text for the PDF's tags.
+3. `lines`: one `DafExportLine` per drawn element. A line is one paragraph drawn at `origin` relative to
+   `(anchorRight, 0)` and scaled horizontally by `scaleX` around `anchorRight` (`toPage` maps a point of the
+   paragraph). Its `runs` (one per `DafElement.runs` entry) give the text drawn, the font role, the resolved
+   `fontFamily` (and `fontFamilyFallback`), `fontWeight`/`bold`, the `fontSize` drawn (after the run's own
+   size, `rashiEm` and the font's size adjustment; `emSize` before the adjustment), the `letterSpacing` after
+   tracked letters and the `wordSpacing` after spaces (px before `scaleX`), `isMark` and the run's
+   `baseline` (a mark's is raised).
+
+Each run has `clusters` (one box per grapheme cluster, a letter with its marks) and `words` (one per word),
+as laid out by the paragraph that paints them: `rect` in page coordinates after `scaleX`, `start`/`end` in
+`DafElement.text`, and `spacing`, the letter or word spacing inside the box (px before `scaleX`). To place
+text exactly, draw each cluster (or each word, keeping the shaper's kerning inside it) right to left at its
+box, at the run's baseline and size, scaled by the line's `scaleX`: in right-to-left text the engine puts a
+letter's spacing at its right, so the glyph starts at `rect.left` and spans `rect.width - spacing * scaleX`.
+The engine picks a fallback family per character; a host whose fonts lack a character resolves it the same
+way. Word boxes agree with `boxesForRange`, and a run's cluster widths add up to its width.
+
+The page border of `DafPageView` (`DafStyle.showPageBorder`) is display chrome outside `paintPage` and is not
+exported.
 
 ## Performance and memory
 
@@ -363,10 +448,10 @@ build/raster/vsync statistics, flip-frame statistics matched by frame number, an
 ## Example
 
 `example/` opens a database given on the command line (or `TZURAT_DB`), or the test fixtures when
-there is none, and shows a page
-fit to width in an `InteractiveViewer`. Arrow keys and the app-bar buttons flip pages, a tap
-shows the hit-test result, and the moon button switches to dark colors. Fonts are loaded at run
-time from `--fonts=<folder>` (or `TZURAT_FONTS`).
+there is none, and shows a page fit to width in an `InteractiveViewer`. Arrow keys and the app-bar
+buttons flip pages, a tap shows the hit-test result and underlines the tapped word (a decoration),
+and the moon button switches to dark colors. Fonts are loaded at run time from `--fonts=<folder>`
+(or `TZURAT_FONTS`).
 
 ```
 cd example

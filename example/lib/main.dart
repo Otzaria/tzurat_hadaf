@@ -138,6 +138,9 @@ class _ExampleAppState extends State<ExampleApp> {
   var dark = false;
   String status = '';
 
+  /// The tapped word, underlined with a decoration.
+  List<DafDecoration> tapped = const [];
+
   @override
   void initState() {
     super.initState();
@@ -158,7 +161,10 @@ class _ExampleAppState extends State<ExampleApp> {
   void go(int delta) {
     final n = (index + delta).clamp(0, cache.length - 1);
     if (n == index) return;
-    setState(() => index = n);
+    setState(() {
+      index = n;
+      tapped = const [];
+    });
     cache.focus(n);
     viewer.value = Matrix4.identity();
   }
@@ -209,7 +215,26 @@ class _ExampleAppState extends State<ExampleApp> {
 
   void onTap(DafPreparedPage page, Offset local, Size size) {
     final h = page.hitTest(page.toPage(local, size));
-    setState(() => status = h == null ? 'nothing here' : h.toString());
+    final text = h == null ? '' : page.page.elements[h.element].text;
+    var a = h?.offset ?? 0, b = a;
+    while (a > 0 && text[a - 1] != ' ') {
+      a--;
+    }
+    while (b < text.length && text[b] != ' ') {
+      b++;
+    }
+    setState(() {
+      status = h == null ? 'nothing here' : h.toString();
+      tapped = h == null || !h.isOverText
+          ? const []
+          : [
+              DafDecoration(
+                range: DafTextRange(h.element, a, b),
+                color: Colors.red,
+                style: DafDecorationStyle.underline,
+              ),
+            ];
+    });
   }
 
   @override
@@ -259,7 +284,7 @@ class _ExampleAppState extends State<ExampleApp> {
                             onTapUp: (d) => onTap(page, d.localPosition, size),
                             child: SizedBox.fromSize(
                               size: size,
-                              child: DafPageView(page: page, viewport: viewport),
+                              child: DafPageView(page: page, viewport: viewport, decorations: tapped),
                             ),
                           ),
                         );
