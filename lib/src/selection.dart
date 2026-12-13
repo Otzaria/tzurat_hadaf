@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:characters/characters.dart';
 import 'package:flutter/foundation.dart';
 
 import 'model.dart';
+import 'text_words.dart';
 
 /// Stable logical address, independent of prepared pages and zoom.
 class DafTextPosition implements Comparable<DafTextPosition> {
@@ -24,10 +27,77 @@ class DafTextFragment {
   final List<DafSourceSpan> sources;
 }
 
+/// A run with a source in a fragment: [start, end) in the fragment's text, its source and first word.
 class DafSourceSpan {
-  const DafSourceSpan(this.source, this.start, this.end, this.firstWord);
+  const DafSourceSpan(this.source, this.start, this.end, this.firstWord, [this.sourceIndex = -1]);
   final DafTextSource source;
   final int start, end, firstWord;
+
+  /// Index of [source] in [DafPage.sourceDetails] (-1 when built without it).
+  final int sourceIndex;
+}
+
+/// A character range of one element of a page: UTF-16 offsets [start, end) into [DafElement.text], the
+/// coordinates of [DafTextPosition.offset], [DafHit.offset] and [DafPreparedPage.boxesForRange].
+@immutable
+class DafTextRange {
+  const DafTextRange(this.element, this.start, this.end);
+
+  /// Index of the element in [DafPage.elements].
+  final int element;
+  final int start, end;
+
+  bool get isEmpty => end <= start;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DafTextRange && other.element == element && other.start == start && other.end == end;
+
+  @override
+  int get hashCode => Object.hash(element, start, end);
+
+  @override
+  String toString() => 'DafTextRange($element, $start, $end)';
+}
+
+/// One match of [DafTextIndex.find]: its ranges in stream order, one per element it touches (a match
+/// can wrap from line to line).
+@immutable
+class DafTextMatch {
+  const DafTextMatch(this.stream, this.ranges);
+
+  /// The selection stream the match is in.
+  final String stream;
+  final List<DafTextRange> ranges;
+
+  @override
+  String toString() => 'DafTextMatch($stream, $ranges)';
+}
+
+/// Words of one source that a page range covers ([DafTextIndex.sourcesForRange]): words
+/// [wordStart, wordEnd) of [source], counted as [DafRunSource.firstWord] counts them.
+@immutable
+class DafSourceRange {
+  const DafSourceRange(this.source, this.sourceIndex, this.wordStart, this.wordEnd);
+  final DafTextSource source;
+
+  /// Index of [source] in [DafPage.sourceDetails].
+  final int sourceIndex;
+  final int wordStart, wordEnd;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DafSourceRange &&
+      other.sourceIndex == sourceIndex &&
+      other.wordStart == wordStart &&
+      other.wordEnd == wordEnd &&
+      other.source.ref == source.ref;
+
+  @override
+  int get hashCode => Object.hash(sourceIndex, wordStart, wordEnd, source.ref);
+
+  @override
+  String toString() => 'DafSourceRange(${source.ref} #$sourceIndex, $wordStart, $wordEnd)';
 }
 
 /// Small text-only index. It never retains paragraphs or pictures.
@@ -43,8 +113,17 @@ class DafTextIndex {
         final src = run.source;
         if (src != null && src.sourceIndex >= 0 && src.sourceIndex < page.sourceDetails.length) {
           spans.add(
-            DafSourceSpan(page.sourceDetails[src.sourceIndex], offset, offset + run.text.length, src.firstWord),
+            DafSourceSpan(
+              page.sourceDetails[src.sourceIndex],
+              offset,
+              offset + run.text.length,
+              src.firstWord,
+              src.sourceIndex,
+            ),
           );
+        }
+        if (run.flags.contains('mk') && run.text.isNotEmpty) {
+          (_marks[i] ??= []).add((offset, offset + run.text.length));
         }
         offset += run.text.length;
       }
@@ -61,6 +140,9 @@ class DafTextIndex {
   }
   final fragments = <int, DafTextFragment>{};
   final streams = <String, List<DafTextFragment>>{};
+
+  /// Reference marks (`mk` runs) per element: skipped by [find].
+  final _marks = <int, List<(int, int)>>{};
 
   static String? streamFor(DafPage page, DafElement element) {
     final stream = element.selectionStream;
@@ -87,6 +169,200 @@ class DafTextIndex {
     }
     return text.length;
   }
+
+  /// The ranges from [start] to [end] (positions on this page, in one stream; the page numbers are
+  /// ignored), one per element, in stream order. Empty if they are in different streams.
+  List<DafTextRange> rangesBetween(DafTextPosition start, DafTextPosition end) {
+    final fa = fragments[start.element], fb = fragments[end.element];
+    if (fa == null || fb == null || fa.stream != fb.stream) return const [];
+    var a = start, b = end;
+    final ra = rank(a.element), rb = rank(b.element);
+    if (ra > rb || (ra == rb && a.offset > b.offset)) (a, b) = (b, a);
+    final out = <DafTextRange>[];
+    final list = streams[fa.stream]!;
+    for (var i = math.min(ra, rb); i <= math.max(ra, rb); i++) {
+      final f = list[i];
+      final lo = f.element == a.element ? a.offset.clamp(0, f.text.length) : 0;
+      final hi = f.element == b.element ? b.offset.clamp(0, f.text.length) : f.text.length;
+      if (hi > lo) out.add(DafTextRange(f.element, lo, hi));
+    }
+    return out;
+  }
+
+  /// Every occurrence of [query] in the page's streams (or only in [stream]), in stream order.
+  ///
+  /// The lines of a stream are searched as one text, joined by a space, so a match can wrap from line to
+  /// line; runs of white space count as one space, and reference marks (`mk` runs) are skipped. With
+  /// [normalize], each grapheme cluster of the text and of the query is compared as `normalize(cluster)`:
+  /// a host can drop nikud and ta'amim (return the letter), punctuation (return '') or fold final letters,
+  /// the way its search does. It must depend only on its argument. A cluster normalized to white space
+  /// counts as a space. Matches do not overlap.
+  List<DafTextMatch> find(String query, {String Function(String cluster)? normalize, String? stream}) {
+    final (q, _) = _normalized([(-1, query, const <(int, int)>[])], normalize);
+    final needle = q.toString().trim();
+    if (needle.isEmpty) return const [];
+    final out = <DafTextMatch>[];
+    for (final MapEntry(key: name, value: list) in streams.entries) {
+      if (stream != null && name != stream) continue;
+      final (hay, map) = _normalized([
+        for (final f in list) (f.element, f.text, _marks[f.element] ?? const []),
+      ], normalize);
+      final text = hay.toString();
+      var from = 0;
+      while (true) {
+        final at = text.indexOf(needle, from);
+        if (at < 0) break;
+        from = at + needle.length;
+        final ranges = <DafTextRange>[];
+        for (var k = at; k < from; k++) {
+          final m = map[k];
+          if (m == null) continue;
+          final (el, a, b) = m;
+          final last = ranges.isEmpty ? null : ranges.last;
+          if (last != null && last.element == el) {
+            ranges[ranges.length - 1] = DafTextRange(el, math.min(last.start, a), math.max(last.end, b));
+          } else {
+            ranges.add(DafTextRange(el, a, b));
+          }
+        }
+        if (ranges.isNotEmpty) out.add(DafTextMatch(name, ranges));
+      }
+    }
+    return out;
+  }
+
+  /// The normalized text of [parts] (element, text, mark ranges) joined by single spaces, and for each of
+  /// its UTF-16 units the original cluster `(element, start, end)` (null for an inserted space).
+  static (StringBuffer, List<(int, int, int)?>) _normalized(
+    List<(int, String, List<(int, int)>)> parts,
+    String Function(String)? normalize,
+  ) {
+    final out = StringBuffer();
+    final map = <(int, int, int)?>[];
+    var space = true; // nothing yet: drop leading white space
+    void addSpace((int, int, int)? origin) {
+      if (space) return;
+      out.write(' ');
+      map.add(origin);
+      space = true;
+    }
+
+    for (final (element, text, marks) in parts) {
+      addSpace(null);
+      var at = 0;
+      for (final cluster in text.characters) {
+        final start = at;
+        at += cluster.length;
+        if (marks.any((m) => start >= m.$1 && start < m.$2)) continue;
+        final n = normalize == null ? cluster : normalize(cluster);
+        if (n.isEmpty) continue;
+        if (n.codeUnits.every(isSpaceUnit)) {
+          addSpace((element, start, at));
+          continue;
+        }
+        out.write(n);
+        for (var k = 0; k < n.length; k++) {
+          map.add((element, start, at));
+        }
+        space = false;
+      }
+    }
+    return (out, map);
+  }
+
+  /// The ranges of the page that show words [wordStart, wordEnd) of a source (all its words when they are
+  /// null), in stream order, one per element and stretch. A source matches when it has every given
+  /// property: [ref], [lineIndex], [title] or [sourceIndex] (index into [DafPage.sourceDetails]).
+  ///
+  /// Words are counted per run from [DafRunSource.firstWord]: the run's first word (the one its first
+  /// letter belongs to) has that index, and each later word of the run one more.
+  List<DafTextRange> rangesForSource({
+    String? ref,
+    int? lineIndex,
+    String? title,
+    int? sourceIndex,
+    int? wordStart,
+    int? wordEnd,
+  }) {
+    final out = <DafTextRange>[];
+    for (final list in streams.values) {
+      for (final f in list) {
+        for (final span in f.sources) {
+          if (ref != null && span.source.ref != ref) continue;
+          if (lineIndex != null && span.source.lineIndex != lineIndex) continue;
+          if (title != null && span.source.title != title) continue;
+          if (sourceIndex != null && span.sourceIndex != sourceIndex) continue;
+          final words = wordRanges(f.text.substring(span.start, span.end));
+          for (var k = 0; k < words.length; k++) {
+            final w = span.firstWord + k;
+            if ((wordStart != null && w < wordStart) || (wordEnd != null && w >= wordEnd)) continue;
+            final a = span.start + words[k].$1, b = span.start + words[k].$2;
+            final last = out.isEmpty ? null : out.last;
+            // one range per stretch: words of the same element joined over the space between them
+            if (last != null &&
+                last.element == f.element &&
+                last.end <= a &&
+                f.text.substring(last.end, a).codeUnits.every(isSpaceUnit)) {
+              out[out.length - 1] = DafTextRange(f.element, last.start, b);
+            } else {
+              out.add(DafTextRange(f.element, a, b));
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The source words [range] covers: per source, the words it touches, in the order they appear.
+  /// Text without a source is left out.
+  List<DafSourceRange> sourcesForRange(DafTextRange range) {
+    final f = fragments[range.element];
+    if (f == null) return const [];
+    final out = <DafSourceRange>[];
+    for (final span in f.sources) {
+      var a = math.max(range.start, span.start), b = math.min(range.end, span.end);
+      final caret = range.isEmpty && span.start <= range.start && range.start < span.end;
+      // white space at either end touches no word
+      while (a < b && isSpaceUnit(f.text.codeUnitAt(a))) {
+        a++;
+      }
+      while (b > a && isSpaceUnit(f.text.codeUnitAt(b - 1))) {
+        b--;
+      }
+      if (a >= b && !caret) continue;
+      final text = f.text.substring(span.start, span.end);
+      final w0 = span.firstWord + wordOrdinalAt(text, (caret ? range.start : a) - span.start);
+      final w1 = caret ? w0 + 1 : span.firstWord + wordOrdinalAt(text, b - 1 - span.start) + 1;
+      final i = out.indexWhere((r) => r.sourceIndex == span.sourceIndex);
+      if (i < 0) {
+        out.add(DafSourceRange(span.source, span.sourceIndex, w0, w1));
+      } else {
+        final r = out[i];
+        out[i] = DafSourceRange(r.source, r.sourceIndex, math.min(r.wordStart, w0), math.max(r.wordEnd, w1));
+      }
+    }
+    return out;
+  }
+}
+
+/// How far [DafSelectionController.moveFocus] moves, in logical (reading) order.
+enum DafTextGranularity {
+  /// One grapheme cluster (with its nikud); from the end of a line to the start of the next.
+  character,
+
+  /// To the end of the next word (forward) or the start of the previous one (backward).
+  word,
+
+  /// To the next or previous line of the stream (the next fragment in stream order), at the same offset
+  /// or its end. Logical, not visual: for Shift+Up/Down.
+  line,
+
+  /// To the end or the start of the current line (Shift+End/Home).
+  lineBoundary,
+
+  /// To the end or the start of the stream on the current page (Ctrl+Shift+End/Home).
+  stream,
 }
 
 /// Selection across loaded and unloaded pages, locked to its initial stream.
@@ -104,6 +380,17 @@ class DafSelectionController extends ChangeNotifier {
       anchor != null &&
       extent != null &&
       (anchor!.page != extent!.page || anchor!.element != extent!.element || anchor!.offset != extent!.offset);
+
+  /// The start and the end of the selection in reading order (null without one).
+  DafTextPosition? get start => ordered?.$1;
+  DafTextPosition? get end => ordered?.$2;
+
+  /// The page selected with [selectPage], or null.
+  int? get selectedPage => _wholePage;
+  int? _wholePage;
+
+  /// The text index of a registered page, or null.
+  DafTextIndex? indexOf(int page) => _indices[page];
 
   void register(int page, DafPage data) {
     _indices[page] = DafTextIndex(data);
@@ -138,6 +425,7 @@ class DafSelectionController extends ChangeNotifier {
   void begin(int page, int element, int offset, {bool word = false}) {
     final f = _indices[page]?.fragments[element];
     if (f == null) return;
+    _wholePage = null;
     stream = f.stream;
     var start = DafTextIndex.boundary(f.text, offset);
     var end = start;
@@ -188,6 +476,7 @@ class DafSelectionController extends ChangeNotifier {
 
   (DafTextPosition, DafTextPosition)? get ordered {
     if (anchor == null || extent == null) return null;
+    if (_wholePage != null) return (anchor!, extent!);
     return _compare(anchor!, extent!) <= 0 ? (anchor!, extent!) : (extent!, anchor!);
   }
 
@@ -197,6 +486,13 @@ class DafSelectionController extends ChangeNotifier {
     final ends = ordered;
     final index = _indices[page];
     if (ends == null || index == null) return out;
+    if (_wholePage != null) {
+      if (page != _wholePage) return out;
+      for (final f in index.fragments.values) {
+        if (f.text.isNotEmpty) out[f.element] = (0, f.text.length);
+      }
+      return out;
+    }
     final (a, b) = ends;
     if (page < a.page || page > b.page) return out;
     for (final f in index.streams[stream] ?? <DafTextFragment>[]) {
@@ -211,6 +507,13 @@ class DafSelectionController extends ChangeNotifier {
   }
 
   Future<String> selectedText() async {
+    final whole = _wholePage;
+    if (whole != null) {
+      final index = await _index(whole);
+      return [
+        for (final fs in index.streams.values) fs.map((f) => f.text).join(' ').replaceAll(RegExp(r'\s+'), ' ').trim(),
+      ].where((t) => t.isNotEmpty).join('\n');
+    }
     final ends = ordered;
     final selectedStream = stream;
     if (ends == null || selectedStream == null) return '';
@@ -236,6 +539,16 @@ class DafSelectionController extends ChangeNotifier {
   /// Exact source segments touched by the selection (or the clicked caret).
   /// Loading errors are propagated; callers must not silently use partial scope.
   Future<List<DafTextSource>> selectedSources() async {
+    final whole = _wholePage;
+    if (whole != null) {
+      final index = await _index(whole);
+      return {
+        for (final fs in index.streams.values)
+          for (final f in fs)
+            for (final span in f.sources)
+              if (span.source.ref.isNotEmpty) span.source.ref: span.source,
+      }.values.toList();
+    }
     final ends = ordered;
     final selectedStream = stream;
     if (ends == null || selectedStream == null) return const [];
@@ -266,7 +579,150 @@ class DafSelectionController extends ChangeNotifier {
   void clear() {
     anchor = extent = null;
     stream = null;
+    _wholePage = null;
     notifyListeners();
+  }
+
+  /// Selects the word at [offset] of [element] (a double click): [begin] with `word: true`.
+  void selectWordAt(int page, int element, int offset) => begin(page, element, offset, word: true);
+
+  /// Selects the whole line (element) [element] (a triple click on a line).
+  void selectLineAt(int page, int element) {
+    final f = _indices[page]?.fragments[element];
+    if (f == null) return;
+    _select(page, f.stream, (f.element, 0), (f.element, f.text.length));
+  }
+
+  /// Selects the paragraph at [offset] of [element] (a triple click): every run of the page's stream that
+  /// comes from the same source as the run at [offset] (one segment of the source book), or the line when
+  /// that run has no source.
+  void selectParagraphAt(int page, int element, int offset) {
+    final index = _indices[page];
+    final f = index?.fragments[element];
+    if (index == null || f == null) return;
+    DafSourceSpan? at;
+    for (final span in f.sources) {
+      if (span.start <= offset && offset < span.end) at = span;
+    }
+    if (at == null || at.sourceIndex < 0) return selectLineAt(page, element);
+    (int, int)? first, last;
+    for (final g in index.streams[f.stream]!) {
+      for (final span in g.sources) {
+        if (span.sourceIndex != at.sourceIndex) continue;
+        first ??= (g.element, span.start);
+        last = (g.element, span.end);
+      }
+    }
+    _select(page, f.stream, first!, last!);
+  }
+
+  /// Selects all of [stream] on [page] (default: the selection's stream, else the page's first stream).
+  void selectAll(int page, {String? stream}) {
+    final index = _indices[page];
+    if (index == null) return;
+    final name = stream ?? (this.stream != null && index.streams.containsKey(this.stream) ? this.stream : null);
+    final list = name != null ? index.streams[name] : index.streams.values.firstOrNull;
+    if (list == null || list.isEmpty) return;
+    _select(page, list.first.stream, (list.first.element, 0), (list.last.element, list.last.text.length));
+  }
+
+  /// Selects every stream of [page] (Ctrl+A on the page). [ranges] covers every line of the page,
+  /// [selectedText] gives each stream on its own line (in the order the page data first shows them) and
+  /// [selectedSources] every source. [stream] is null, so dragging or [moveFocus] does not extend it;
+  /// [begin] starts a new selection.
+  void selectPage(int page) {
+    final index = _indices[page];
+    if (index == null || index.fragments.isEmpty) return;
+    final elements = index.fragments.keys.toList()..sort();
+    _wholePage = page;
+    stream = null;
+    anchor = DafTextPosition(page, elements.first, 0);
+    extent = DafTextPosition(page, elements.last, index.fragments[elements.last]!.text.length);
+    notifyListeners();
+  }
+
+  void _select(int page, String stream, (int, int) from, (int, int) to) {
+    _wholePage = null;
+    this.stream = stream;
+    anchor = DafTextPosition(page, from.$1, from.$2);
+    extent = DafTextPosition(page, to.$1, to.$2);
+    notifyListeners();
+  }
+
+  /// Moves the extent by [granularity] in reading order: [forward] toward the end of the stream (to the
+  /// left in right-to-left text, so ArrowLeft is forward). With [extend] (Shift) the anchor stays; without
+  /// it the selection collapses to the new position. A move crosses to the neighbouring page only when it
+  /// is registered and has the same stream. Returns whether the extent moved.
+  bool moveFocus(DafTextGranularity granularity, {required bool forward, bool extend = true}) {
+    final from = extent;
+    final name = stream;
+    if (from == null || name == null || _wholePage != null) return false;
+    final to = _moved(from, name, granularity, forward);
+    if (to == null || (to.page == from.page && to.element == from.element && to.offset == from.offset)) return false;
+    extent = to;
+    if (!extend) anchor = to;
+    notifyListeners();
+    return true;
+  }
+
+  /// The line before or after [f] in [name], possibly on a neighbouring registered page.
+  (int, DafTextFragment)? _neighbour(int page, DafTextFragment f, String name, bool forward) {
+    final list = _indices[page]!.streams[name]!;
+    final i = list.indexOf(f) + (forward ? 1 : -1);
+    if (i >= 0 && i < list.length) return (page, list[i]);
+    final next = forward ? page + 1 : page - 1;
+    final other = _indices[next]?.streams[name];
+    if (other == null || other.isEmpty) return null;
+    return (next, forward ? other.first : other.last);
+  }
+
+  DafTextPosition? _moved(DafTextPosition p, String name, DafTextGranularity g, bool forward) {
+    final f = _indices[p.page]?.fragments[p.element];
+    if (f == null || f.stream != name) return null;
+    final text = f.text;
+    final at = p.offset.clamp(0, text.length);
+    DafTextPosition pos(int page, DafTextFragment f, int offset) => DafTextPosition(page, f.element, offset);
+    bool space(int i) => isSpaceUnit(text.codeUnitAt(i));
+    switch (g) {
+      case DafTextGranularity.character:
+        if (forward ? at < text.length : at > 0) {
+          return pos(p.page, f, DafTextIndex.boundary(text, forward ? at + 1 : at - 1, after: forward));
+        }
+        final n = _neighbour(p.page, f, name, forward);
+        return n == null ? null : pos(n.$1, n.$2, forward ? 0 : n.$2.text.length);
+      case DafTextGranularity.word:
+        if (forward ? at == text.length : at == 0) {
+          final n = _neighbour(p.page, f, name, forward);
+          if (n == null) return null;
+          return _moved(pos(n.$1, n.$2, forward ? 0 : n.$2.text.length), name, g, forward);
+        }
+        var i = at;
+        if (forward) {
+          while (i < text.length && space(i)) {
+            i++;
+          }
+          while (i < text.length && !space(i)) {
+            i++;
+          }
+        } else {
+          while (i > 0 && space(i - 1)) {
+            i--;
+          }
+          while (i > 0 && !space(i - 1)) {
+            i--;
+          }
+        }
+        return pos(p.page, f, i);
+      case DafTextGranularity.line:
+        final n = _neighbour(p.page, f, name, forward);
+        if (n == null) return pos(p.page, f, forward ? text.length : 0);
+        return pos(n.$1, n.$2, DafTextIndex.boundary(n.$2.text, at));
+      case DafTextGranularity.lineBoundary:
+        return pos(p.page, f, forward ? text.length : 0);
+      case DafTextGranularity.stream:
+        final list = _indices[p.page]!.streams[name]!;
+        return forward ? pos(p.page, list.last, list.last.text.length) : pos(p.page, list.first, 0);
+    }
   }
 
   @override
