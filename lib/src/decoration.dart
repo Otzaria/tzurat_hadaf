@@ -31,8 +31,13 @@ class DafDecoration {
     this.aboveText = false,
   });
 
+  /// The characters marked, in one element.
   final DafTextRange range;
+
+  /// The color of the fill, line or outline, painted as given (use a translucent one over the text).
   final Color color;
+
+  /// How the range is marked.
   final DafDecorationStyle style;
 
   /// Painted over the text instead of under it (between the paper and the ink). Under the text, an opaque

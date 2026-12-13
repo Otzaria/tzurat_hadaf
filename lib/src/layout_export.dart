@@ -24,10 +24,17 @@ class DafLayoutExport {
 
   /// The page size in page coordinates (layout width × layout width × aspect).
   final Size size;
-  final Color paper, ink;
+
+  /// The paper color ([DafStyle.paper]), under everything.
+  final Color paper;
+
+  /// The ink color ([DafStyle.ink]) of the frames, diagrams and text.
+  final Color ink;
 
   /// The ornamental frames around tractate-opening headers.
   final List<DafExportFrame> frames;
+
+  /// The monochrome diagrams (page format v2).
   final List<DafExportDiagram> diagrams;
 
   /// The drawn text elements (lines, headings, the header), in drawing order.
@@ -104,6 +111,7 @@ class DafExportRun {
     required this.isMark,
     required this.color,
     required this.baseline,
+    this.rise = 0,
     required this.clusters,
     required this.words,
   });
@@ -116,13 +124,19 @@ class DafExportRun {
 
   /// The text drawn: the run's text, unchanged.
   final String text;
+
+  /// The run's typeface role (square, Rashi script or title), which [fontFamily] resolves.
   final DafFontRole role;
 
   /// The family the run is drawn in (the page's, element's or host's font for [role]), and the fallback
   /// families for characters it lacks. The engine picks a fallback per character; the export does not
   /// say which one it picked.
   final String fontFamily;
+
+  /// The fallback families, in order ([DafFonts.fallback]).
   final List<String> fontFamilyFallback;
+
+  /// The weight drawn: 400, or 700 for bold runs and headings.
   final FontWeight fontWeight;
 
   /// The font size drawn, in px: [emSize] times the font's size adjustment.
@@ -140,10 +154,18 @@ class DafExportRun {
 
   /// A raised reference mark (`mk`), drawn in its own paragraph above the line's baseline.
   final bool isMark;
+
+  /// The ink color the run is drawn in.
   final Color color;
 
   /// y of this run's baseline: the line's, or the raised baseline of a mark.
   final double baseline;
+
+  /// How far this run's baseline is raised above the line's ([DafExportLine.baseline]), in page
+  /// coordinates (positive up): 0 for ordinary runs, the raise of a reference mark. A PDF can draw a mark
+  /// on its line with a text rise (`Ts`) of this value times the page scale, so text extraction keeps it
+  /// in the line.
+  final double rise;
 
   /// One box per grapheme cluster (a letter with its nikud and ta'amim), in text order.
   final List<DafExportBox> clusters;
@@ -151,6 +173,7 @@ class DafExportRun {
   /// One box per word (a run of the text without white space), in text order.
   final List<DafExportBox> words;
 
+  /// Whether the run is drawn bold ([fontWeight] 600 or more).
   bool get bold => fontWeight.value >= FontWeight.w600.value;
 }
 
@@ -159,13 +182,15 @@ class DafExportRun {
 class DafExportBox {
   const DafExportBox(this.text, this.start, this.end, this.rect, this.spacing);
 
+  /// The text of the box: one grapheme cluster, or one word.
   final String text;
 
   /// UTF-16 range [start, end) in [DafElement.text].
   final int start, end;
 
-  /// Page coordinates, after the line's scaleX: the advance of the text with its spacing, from the line
-  /// box's top to its bottom.
+  /// Page coordinates, after the line's scaleX: horizontally the advance of the text with its spacing;
+  /// vertically the paragraph's box for that text (its font's ascent to descent), not the line's box, which
+  /// is [DafExportLine.bounds]. Place glyphs on the run's [DafExportRun.baseline], not at a box edge.
   final Rect rect;
 
   /// The spacing the paragraph added inside [rect], in px before the line's scaleX: the letter spacing of a
@@ -182,6 +207,8 @@ class DafExportDiagram {
 
   /// Index of the element in [DafPage.elements].
   final int element;
+
+  /// Where the mask is drawn, scaled to fill it.
   final Rect rect;
 
   /// The 1-bit ink mask (row-major, most significant bit first, rows byte-aligned; 1 = ink), its pixel size
@@ -216,6 +243,8 @@ class DafExportFrame {
 
   /// The frame's outer rectangle.
   final Rect rect;
+
+  /// The width of the frame's border (a corner tile's side), in page coordinates.
   final double borderWidth;
 
   /// The tiles in drawing order.
@@ -224,7 +253,7 @@ class DafExportFrame {
   /// The side of the art's square, in art units.
   static const double artSize = 90;
 
-  /// The frame art, in art units, in drawing order, in the ink color.
+  /// The frame art, in art units, in drawing order, in the ink color. Unmodifiable, down to the subpaths.
   static List<DafFrameShape> get art => kDafFrameArt;
 }
 
@@ -233,26 +262,39 @@ class DafExportFrame {
 @immutable
 class DafFrameTile {
   const DafFrameTile(this.destination, this.source);
-  final Rect destination, source;
+
+  /// The tile's rectangle on the page, which also clips it.
+  final Rect destination;
+
+  /// The region of the art drawn into [destination], in art units (0–[DafExportFrame.artSize]).
+  final Rect source;
 }
 
 /// A shape of the frame art: stroked with [strokeWidth], or filled when it is null.
 @immutable
 sealed class DafFrameShape {
   const DafFrameShape(this.strokeWidth);
+
+  /// The stroke width in art units, or null for a filled shape.
   final double? strokeWidth;
 }
 
 /// A rectangle, stroked.
 final class DafFrameRect extends DafFrameShape {
   const DafFrameRect(this.rect, double strokeWidth) : super(strokeWidth);
+
+  /// The rectangle, in art units; the stroke is centered on its edges.
   final Rect rect;
 }
 
 /// A circle, stroked or filled.
 final class DafFrameCircle extends DafFrameShape {
   const DafFrameCircle(this.center, this.radius, double? strokeWidth) : super(strokeWidth);
+
+  /// The center, in art units.
   final Offset center;
+
+  /// The radius, in art units.
   final double radius;
 }
 
@@ -260,8 +302,11 @@ final class DafFrameCircle extends DafFrameShape {
 /// (control point, end point) pairs.
 final class DafFramePath extends DafFrameShape {
   const DafFramePath(this.subpaths, double strokeWidth) : super(strokeWidth);
+
+  /// The subpaths, in art units: each its start point, then (control point, end point) pairs.
   final List<List<Offset>> subpaths;
 
+  /// The subpaths as a [Path] (`moveTo` and `quadraticBezierTo`).
   Path toPath() {
     final path = Path();
     for (final s in subpaths) {
@@ -292,7 +337,7 @@ List<DafFrameShape> _frameArt() {
         final u0 = 30 + 15.0 * k;
         points.addAll([p(u0 + 3.75, cc - amp), p(u0 + 7.5, cc), p(u0 + 11.25, cc + amp), p(u0 + 15, cc)]);
       }
-      out.add(DafFramePath([points], 2.2));
+      out.add(DafFramePath(List.unmodifiable([List<Offset>.unmodifiable(points)]), 2.2));
     }
     for (var k = 0; k < 2; k++) {
       for (final (u, dv) in [(33.75 + 15 * k, -5.5), (41.25 + 15 * k, 5.5)]) {
@@ -309,10 +354,25 @@ List<DafFrameShape> _frameArt() {
   band(false, 75);
   for (final (x, y) in const [(15.0, 15.0), (75.0, 15.0), (15.0, 75.0), (75.0, 75.0)]) {
     out.add(
-      DafFramePath([
-        [Offset(x - 9, y), Offset(x, y - 9), Offset(x + 9, y), Offset(x, y + 9), Offset(x - 9, y)],
-        [Offset(x, y - 9), Offset(x + 9, y), Offset(x, y + 9), Offset(x - 9, y), Offset(x, y - 9)],
-      ], 1.4),
+      DafFramePath(
+        List.unmodifiable([
+          List<Offset>.unmodifiable([
+            Offset(x - 9, y),
+            Offset(x, y - 9),
+            Offset(x + 9, y),
+            Offset(x, y + 9),
+            Offset(x - 9, y),
+          ]),
+          List<Offset>.unmodifiable([
+            Offset(x, y - 9),
+            Offset(x + 9, y),
+            Offset(x, y + 9),
+            Offset(x - 9, y),
+            Offset(x, y - 9),
+          ]),
+        ]),
+        1.4,
+      ),
     );
     out.add(DafFrameCircle(Offset(x, y), 1.6, null));
     out.add(DafFrameCircle(Offset(x, y), 1.6, 1));

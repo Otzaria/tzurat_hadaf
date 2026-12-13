@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'decoration.dart';
 import 'page_view.dart';
@@ -20,6 +20,7 @@ class DafSelectablePage extends StatelessWidget {
     this.anchorHandleLabel = 'תחילת הבחירה',
     this.extentHandleLabel = 'סוף הבחירה',
     this.decorations = const [],
+    this.color,
   });
   final DafPreparedPage page;
   final int index;
@@ -41,6 +42,13 @@ class DafSelectablePage extends StatelessWidget {
   /// ([DafPageView.decorations]).
   final List<DafDecoration> decorations;
 
+  /// The color of the selection handles; the selection is painted in it at 28% opacity. Null: the
+  /// ambient [DefaultSelectionStyle.cursorColor] (under a MaterialApp, the theme's text cursor color, by
+  /// default its primary color).
+  final Color? color;
+
+  static const _fallbackColor = Color(0xFF1A73E8);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: selection,
@@ -53,9 +61,14 @@ class DafSelectablePage extends StatelessWidget {
             rects.add(Rect.fromLTRB(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale));
           }
         }
-        final color = Theme.of(context).colorScheme.primary;
+        final color = this.color ?? DefaultSelectionStyle.of(context).cursorColor ?? _fallbackColor;
         Widget? handle(DafTextPosition? pos, bool anchor) {
-          if (pos == null || pos.page != index || !selection.hasSelection || onHandleDrag == null) {
+          // a whole-page selection spans every stream: there is no single end to drag
+          if (pos == null ||
+              pos.page != index ||
+              !selection.hasSelection ||
+              onHandleDrag == null ||
+              selection.selectedPage != null) {
             return null;
           }
           final ends = selection.ordered;

@@ -42,14 +42,44 @@ class _Seg {
 }
 
 class _Drawn {
-  _Drawn(this.item, this.para, this.offset, this.marks, this.segs, this.bounds, this.ink);
+  _Drawn(this.item, this.para, this.offset, this.marks, this.segs, this.bounds, this.inkPad);
   final Item item;
   final ui.Paragraph para;
   final Offset offset; // paragraph origin relative to (anchorRight, 0), before scaleX
   final List<_Mark> marks;
   final List<_Seg> segs;
   final Rect bounds; // page coords, for hit tests
-  final Rect ink; // page coords, generous: everything this element may paint
+  final double inkPad;
+
+  /// Page coords, generous: everything this element may paint (raised marks, cap and lead runs, descenders,
+  /// text wider than the box).
+  late final Rect ink = textRect.isEmpty
+      ? bounds.inflate(inkPad)
+      : bounds.inflate(inkPad).expandToInclude(textRect.inflate(inkPad));
+
+  /// The line's text as laid out (page coords), which may leave [bounds] when the host's fonts are wider.
+  late final Rect textRect = () {
+    Rect? r;
+    for (final b in para.getBoxesForRange(0, segs.isEmpty ? 0 : segs.last.paraStart + segs.last.paraLen)) {
+      final x = fromPara(b.toRect());
+      r = r == null ? x : r.expandToInclude(x);
+    }
+    return r ?? Rect.zero;
+  }();
+
+  /// The raised marks' drawn boxes (page coords).
+  late final List<Rect> markRects = [
+    for (final m in marks) fromPara(Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height)),
+  ];
+
+  /// How directly [p] is on this element: 2 on a raised mark, 1 on its laid-out text, else 0.
+  int onText(Offset p) {
+    if (!ink.contains(p)) return 0;
+    for (final r in markRects) {
+      if (r.contains(p)) return 2;
+    }
+    return textRect.contains(p) ? 1 : 0;
+  }
 
   double get anchorRight => item.anchorRight;
   double get scaleX => item.scaleX;
@@ -166,11 +196,13 @@ class DafPreparedPage {
   int get heldParagraphCount => _paragraphs;
 
   /// Rough memory held by this page, in bytes: [paragraphCount] times
-  /// [kDafBytesPerParagraph] (measured on Windows; about 6 MB for a typical page).
-  /// 0 once disposed.
+  /// [kDafBytesPerParagraph] (measured on Windows; about 6 MB for a typical page), the diagrams, and
+  /// the kept [exportLayout] ([kDafBytesPerExportBox] per box; about 1.5 MB for a typical page) until
+  /// [releaseLayoutExport]. 0 once disposed.
   int get estimatedBytes => _disposed
       ? 0
       : _drawn.length * kDafBytesPerParagraph +
+            _exportBoxes * kDafBytesPerExportBox +
             page.elements.fold<int>(
               0,
               (n, e) => n + (e.diagram == null ? 0 : e.diagram!.bits.length + e.diagram!.spans * 64),
@@ -212,9 +244,7 @@ class DafPreparedPage {
     final yBot = it.height > 0 ? it.top + it.height : it.baseline + 0.3 * it.baseSize;
     _paragraphs += 1 + marks.length;
     final bounds = Rect.fromLTRB(x0, yTop, it.anchorRight, yBot);
-    // ink can leave the box: raised marks, cap and lead runs, descenders
-    final ink = bounds.inflate(1.5 * it.baseSize);
-    _drawn.add(_Drawn(it, para, Offset(dx, dy), marks, segs, bounds, ink));
+    _drawn.add(_Drawn(it, para, Offset(dx, dy), marks, segs, bounds, 1.5 * it.baseSize));
   }
 
   void _drawElement(Canvas canvas, _Drawn d) {
@@ -484,21 +514,31 @@ class DafPreparedPage {
   /// box contains the point. With [stream], only that selection stream's elements count; with [nearest],
   /// the element nearest to [p] answers even when no box contains it.
   ///
+  /// A raised reference mark drawn under [p] wins (it may reach into the line above), then an element
+  /// whose laid-out text is under [p], over one whose box merely contains it; text answers even where it
+  /// overflows its box. Among equals, the one whose box's vertical center is nearest wins (lines the data
+  /// draws over each other stay ambiguous).
+  ///
   /// The hit also tells the run's text and source, the source word at the point, whether the run is a
   /// reference mark and whether the point is over a character ([DafHit.isOverText]).
   DafHit? hitTest(Offset p, {String? stream, bool nearest = false}) {
     if (_disposed) return null;
     _Drawn? best;
     var bestDist = double.infinity;
+    var bestOn = 0;
     for (final d in _drawn) {
       if (stream != null && DafTextIndex.streamFor(page, d.item.el) != stream) continue;
-      if (!nearest && !d.bounds.contains(p)) continue;
+      // a point on a raised mark, then on an element's text, beats a point merely inside another box
+      final on = d.onText(p);
+      if (!nearest && on == 0 && !d.bounds.contains(p)) continue;
+      if (on < bestOn) continue;
       final dx = p.dx < d.bounds.left ? d.bounds.left - p.dx : (p.dx > d.bounds.right ? p.dx - d.bounds.right : 0.0);
       final dy = p.dy < d.bounds.top ? d.bounds.top - p.dy : (p.dy > d.bounds.bottom ? p.dy - d.bounds.bottom : 0.0);
-      final dist = nearest ? dy * dy + dx * dx : (d.bounds.center.dy - p.dy).abs();
-      if (dist < bestDist) {
+      final dist = nearest && on == 0 ? dy * dy + dx * dx : (d.bounds.center.dy - p.dy).abs();
+      if (on > bestOn || dist < bestDist) {
         bestDist = dist;
         best = d;
+        bestOn = on;
       }
     }
     if (best == null) return null;
@@ -540,7 +580,10 @@ class DafPreparedPage {
     final po = g?.graphemeClusterCodeUnitRange.start ?? 0;
     final box = g?.graphemeClusterLayoutBounds;
     final over =
-        box != null && d.bounds.contains(p) && lp.dx >= box.left - _overTextSlop && lp.dx <= box.right + _overTextSlop;
+        box != null &&
+        (d.bounds.contains(p) || d.onText(p) > 0) &&
+        lp.dx >= box.left - _overTextSlop &&
+        lp.dx <= box.right + _overTextSlop;
     for (final s in d.segs) {
       if (po >= s.paraStart && po < s.paraStart + s.paraLen) {
         return hit(s, s.mark ? 0 : po - s.paraStart, over);
@@ -586,14 +629,36 @@ class DafPreparedPage {
   // ---- layout export ----
 
   DafLayoutExport? _export;
+  int _exportBoxes = 0;
 
   /// Everything [paintContent] draws, for redrawing the page elsewhere (see [DafLayoutExport]): the
   /// lines with their runs, fonts, spacing and the boxes of each cluster and word as the painting
   /// paragraphs lay them out, the header frames and the diagrams. Computed on the first call and kept
-  /// until [dispose]; throws a [StateError] once disposed.
+  /// (counted in [estimatedBytes]) until [releaseLayoutExport] or [dispose]; throws a [StateError] once
+  /// disposed.
   DafLayoutExport exportLayout() {
     if (_disposed) throw StateError('exportLayout() on a disposed DafPreparedPage');
-    return _export ??= DafLayoutExport(
+    final kept = _export;
+    if (kept != null) return kept;
+    final export = _buildExport();
+    _exportBoxes = 0;
+    for (final l in export.lines) {
+      for (final r in l.runs) {
+        _exportBoxes += r.clusters.length + r.words.length;
+      }
+    }
+    return _export = export;
+  }
+
+  /// Drops the kept [exportLayout] (a host that exported the page for a PDF need not keep it); the next
+  /// call computes it again.
+  void releaseLayoutExport() {
+    _export = null;
+    _exportBoxes = 0;
+  }
+
+  DafLayoutExport _buildExport() {
+    return DafLayoutExport(
       size: size,
       paper: style.paper,
       ink: style.ink,
@@ -693,6 +758,7 @@ class DafPreparedPage {
           isMark: s.mark,
           color: style.ink,
           baseline: mark != null ? d.offset.dy + mark.dy + mark.para.alphabeticBaseline : it.baseline,
+          rise: mark != null ? it.baseline - (d.offset.dy + mark.dy + mark.para.alphabeticBaseline) : 0,
           clusters: List.unmodifiable(clusters),
           words: List.unmodifiable(words),
         ),
@@ -717,7 +783,7 @@ class DafPreparedPage {
     _disposed = true;
     _paragraphs = 0;
     _decorationRects.clear();
-    _export = null;
+    releaseLayoutExport();
     for (final ch in _chunks) {
       ch.picture.dispose();
     }
@@ -738,6 +804,10 @@ class DafPreparedPage {
 /// (27.8 KB under Skia, 28.0 KB under Impeller; 6.2 MB per page). Used by
 /// [DafPreparedPage.estimatedBytes].
 const int kDafBytesPerParagraph = 28 * 1024;
+
+/// Memory retained per box (cluster or word) of a kept [DafPreparedPage.exportLayout], in bytes: an
+/// estimate of the box, its rectangle and its text on a 64-bit VM. Used by [DafPreparedPage.estimatedBytes].
+const int kDafBytesPerExportBox = 128;
 
 /// Decides a page's layout in short slices (package-internal; used by the cache).
 class LayoutJob {

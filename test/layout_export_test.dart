@@ -75,10 +75,13 @@ void main() {
             expect(marked.left, closeTo(boxes.single.left, 1e-6));
             expect(marked.right, closeTo(boxes.single.right, 1e-6));
             expect(run.baseline, lessThan(line.baseline));
+            expect(run.rise, greaterThan(0));
+            expect(line.baseline - run.rise, closeTo(run.baseline, 1e-9));
             checkedMarks++;
             continue;
           }
           expect(run.baseline, line.baseline);
+          expect(run.rise, 0);
           for (final w in run.words) {
             expect(w.text.trim(), w.text);
             final painted = union(page.boxesForRange(line.element, w.start, w.end));
@@ -92,6 +95,14 @@ void main() {
       }
       expect(checkedWords, greaterThan(500));
       expect(checkedMarks, greaterThan(0));
+
+      // the kept export is counted in estimatedBytes until it is released
+      final boxes = export.lines.expand((l) => l.runs).fold<int>(0, (n, r) => n + r.clusters.length + r.words.length);
+      final withExport = page.estimatedBytes;
+      page.releaseLayoutExport();
+      expect(withExport - page.estimatedBytes, boxes * kDafBytesPerExportBox);
+      expect(identical(page.exportLayout(), export), isFalse);
+      expect(page.estimatedBytes, withExport);
 
       final again = DafPreparedPage.prepare(data);
       addTearDown(again.dispose);
@@ -154,6 +165,10 @@ void main() {
     expect(frame.tiles.first.source, const Rect.fromLTRB(0, 0, 30, 30));
     expect(union(frame.tiles.map((t) => t.destination)), frame.rect);
     expect(DafExportFrame.art, isNotEmpty);
+    final path = DafExportFrame.art.whereType<DafFramePath>().first;
+    expect(() => DafExportFrame.art.add(path), throwsUnsupportedError);
+    expect(() => path.subpaths.add(const []), throwsUnsupportedError);
+    expect(() => path.subpaths.first.add(Offset.zero), throwsUnsupportedError);
     expect(DafExportFrame.artSize, 90);
 
     // the art as shapes paints exactly what the 0.9 frame painter drew

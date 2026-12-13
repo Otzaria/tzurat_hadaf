@@ -48,6 +48,7 @@ export 'src/model.dart'
         kDafDiagramFormatVersion;
 export 'src/page_cache.dart' show DafPageCache, DafPageLoader, DafTaskRunner;
 export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, RenderDafPage;
-export 'src/prepared_page.dart' show DafHit, DafLayout, DafPreparedPage, kDafBytesPerParagraph, kDafLayoutWidth;
+export 'src/prepared_page.dart'
+    show DafHit, DafLayout, DafPreparedPage, kDafBytesPerExportBox, kDafBytesPerParagraph, kDafLayoutWidth;
 export 'src/style.dart' show DafFace, DafFontRole, DafFonts, DafStyle;
 export 'src/version.dart' show dafRendererSupports, kDafMaxPageFormatVersion, kDafRendererVersion;
