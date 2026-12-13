@@ -161,6 +161,32 @@ An element is one positioned line, heading or header of the page. Elements are i
   points into the page's optional `srcs` array of `{"ref": heRef}` objects. Readers that do not need it ignore it.
   When no run has it, `meta` has `sources = none`.
 
+### Counting source words
+
+`firstWordIndex` (`DafRunSource.firstWord`) is the ordinal, from 0, of the word that the run's first letter
+belongs to among the words of the stored Otzaria line of `srcs[srcIndex]`. The words a run covers are that word
+and one more for each later word in the run's `text`. A count of a run's words (such as an `nWords` a writer
+or a host keeps) follows the same rule. Readers, the app and page generators must count words in the stored
+line exactly like this:
+
+1. Start from the line as stored (HTML).
+2. Remove every tag without putting anything in its place, so `בערבין</b>.` stays one word. The block tags
+   `br`, `p`, `div`, `li` and `h1`–`h6` (opening, closing or self-closing) are replaced by one space.
+3. Unescape the HTML character references (named, decimal and hexadecimal). `&nbsp;` becomes a space
+   (U+00A0, a space in step 4).
+4. A word is a maximal run of UTF-16 code units that are not white space. White space is exactly what RegExp
+   `\s` matches (`isSpaceUnit` in the package): U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
+   U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
+
+Everything else belongs to words. The maqaf (U+05BE) is not white space, so `על־ידי` is one word. Nikud and
+cantillation marks are letters of their word and change nothing. A punctuation token standing alone between
+spaces, such as `–` or `—`, is a word. Runs with the `mk` flag are reference marks added by the layout. They
+have no `src`, cover no source words and are not counted.
+
+The tokenizer of the existing generator (`_tokens_from_html` in `tzurat/otzaria.py` of Otzaria/tzurat-hadaf)
+splits at every tag, so `בערבין</b>.` gives two tokens there and one word here. A writer of `src` anchors must
+not use that tokenizer as it is: its ordinals drift from this count after every tag inside a word.
+
 ## Compatibility rules
 
 - A new optional key or a new class token does not change the version. Readers ignore what they do not know.
