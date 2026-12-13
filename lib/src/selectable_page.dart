@@ -15,6 +15,9 @@ class DafSelectablePage extends StatelessWidget {
     this.onHandleDrag,
     this.onHandleEnd,
     this.screenScale = 1,
+    this.semanticsLabel,
+    this.anchorHandleLabel = 'תחילת הבחירה',
+    this.extentHandleLabel = 'סוף הבחירה',
   });
   final DafPreparedPage page;
   final int index;
@@ -23,6 +26,14 @@ class DafSelectablePage extends StatelessWidget {
   final void Function(Offset global, bool anchor)? onHandleDrag;
   final VoidCallback? onHandleEnd;
   final double screenScale;
+
+  /// The label screen readers announce for the page, e.g. the tractate and page name
+  /// ([DafPageView.semanticsLabel]).
+  final String? semanticsLabel;
+
+  /// The screen-reader labels of the selection handles at [DafSelectionController.anchor] and
+  /// [DafSelectionController.extent].
+  final String anchorHandleLabel, extentHandleLabel;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -54,7 +65,7 @@ class DafSelectablePage extends StatelessWidget {
             left: x - 12 / screenScale,
             top: r.bottom * scale - 2 / screenScale,
             child: Semantics(
-              label: anchor ? 'תחילת הבחירה' : 'סוף הבחירה',
+              label: anchor ? anchorHandleLabel : extentHandleLabel,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onPanUpdate: (d) => onHandleDrag!(d.globalPosition, anchor),
@@ -80,7 +91,7 @@ class DafSelectablePage extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            DafPageView(page: page, viewport: viewport, semanticsIncludeText: true),
+            DafPageView(page: page, viewport: viewport, semanticsLabel: semanticsLabel, semanticsIncludeText: true),
             Positioned.fill(
               child: IgnorePointer(child: CustomPaint(painter: _SelectionPainter(rects, color.withValues(alpha: .28)))),
             ),

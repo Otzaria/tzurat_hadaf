@@ -8,6 +8,7 @@ import 'diagram_painter.dart';
 import 'model.dart';
 import 'style.dart';
 import 'selection.dart';
+import 'text_words.dart';
 
 /// The layout width the package lays pages out at by default (logical px). The page is
 /// drawn scaled from this width to whatever size the widget gets.
@@ -64,6 +65,11 @@ class DafHit {
     required this.offset,
     required this.runOffset,
     required this.isMark,
+    this.runText = '',
+    this.runSource,
+    this.source,
+    this.sourceWord,
+    this.isOverText = false,
   });
 
   /// Index of the element in [DafPage.elements].
@@ -81,8 +87,28 @@ class DafHit {
   /// The run is a reference mark (`mk`); offsets point at the run's first character.
   final bool isMark;
 
+  /// The text of the run ([DafRun.text]); for a mark, the reference letter(s).
+  final String runText;
+
+  /// The run's `src` ([DafRun.source]): index into [DafPage.sourceDetails] and its first word.
+  final DafRunSource? runSource;
+
+  /// The source the run's words come from (`DafPage.sourceDetails[runSource.sourceIndex]`), or null.
+  final DafTextSource? source;
+
+  /// The index of the word at the point in [source]: [DafRunSource.firstWord] plus the words of the run
+  /// before it (words are runs without white space; white space counts with the word before it).
+  final int? sourceWord;
+
+  /// The point is on a character's box (a glyph or a space between words, or a mark), not on empty room
+  /// of the element's box, such as the margin of a short or centered line. A host can show a text cursor
+  /// only then.
+  final bool isOverText;
+
   @override
-  String toString() => 'DafHit(element: $element, run: $run, offset: $offset, runOffset: $runOffset, mark: $isMark)';
+  String toString() =>
+      'DafHit(element: $element, run: $run, offset: $offset, runOffset: $runOffset, mark: $isMark, '
+      'overText: $isOverText, sourceWord: $sourceWord)';
 }
 
 /// A page laid out and turned into paragraphs, ready to paint.
@@ -374,7 +400,11 @@ class DafPreparedPage {
   Iterable<int> get drawnElements => _drawn.map((d) => d.item.index);
 
   /// The element, run and character at [p] (page coordinates), or null if no element
-  /// box contains the point.
+  /// box contains the point. With [stream], only that selection stream's elements count; with [nearest],
+  /// the element nearest to [p] answers even when no box contains it.
+  ///
+  /// The hit also tells the run's text and source, the source word at the point, whether the run is a
+  /// reference mark and whether the point is over a character ([DafHit.isOverText]).
   DafHit? hitTest(Offset p, {String? stream, bool nearest = false}) {
     if (_disposed) return null;
     _Drawn? best;
@@ -393,6 +423,24 @@ class DafPreparedPage {
     if (best == null) return null;
     final d = best;
     final lp = d.toPara(p);
+    DafHit hit(_Seg s, int runOffset, bool over) {
+      final run = d.item.el.runs[s.run];
+      final src = run.source;
+      final details = page.sourceDetails;
+      final known = src != null && src.sourceIndex >= 0 && src.sourceIndex < details.length;
+      return DafHit(
+        element: d.item.index,
+        run: s.run,
+        offset: s.elStart + runOffset,
+        runOffset: runOffset,
+        isMark: s.mark,
+        runText: run.text,
+        runSource: src,
+        source: known ? details[src.sourceIndex] : null,
+        sourceWord: known ? src.firstWord + wordOrdinalAt(run.text, runOffset) : null,
+        isOverText: over,
+      );
+    }
 
     // a raised mark is drawn outside its placeholder: test its own box first
     var mi = 0;
@@ -401,9 +449,7 @@ class DafPreparedPage {
       if (mi < d.marks.length) {
         final m = d.marks[mi];
         final r = Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height);
-        if (r.contains(lp)) {
-          return DafHit(element: d.item.index, run: s.run, offset: s.elStart, runOffset: 0, isMark: true);
-        }
+        if (r.contains(lp)) return hit(s, 0, true);
       }
       mi++;
     }
@@ -411,21 +457,20 @@ class DafPreparedPage {
     if (d.segs.isEmpty) return null;
     final g = d.para.getClosestGlyphInfoForOffset(lp);
     final po = g?.graphemeClusterCodeUnitRange.start ?? 0;
+    final box = g?.graphemeClusterLayoutBounds;
+    final over =
+        box != null && d.bounds.contains(p) && lp.dx >= box.left - _overTextSlop && lp.dx <= box.right + _overTextSlop;
     for (final s in d.segs) {
       if (po >= s.paraStart && po < s.paraStart + s.paraLen) {
-        final ro = s.mark ? 0 : po - s.paraStart;
-        return DafHit(element: d.item.index, run: s.run, offset: s.elStart + ro, runOffset: ro, isMark: s.mark);
+        return hit(s, s.mark ? 0 : po - s.paraStart, over);
       }
     }
     final last = d.segs.last;
-    return DafHit(
-      element: d.item.index,
-      run: last.run,
-      offset: last.elStart + (last.elLen > 0 ? last.elLen - 1 : 0),
-      runOffset: last.elLen > 0 ? last.elLen - 1 : 0,
-      isMark: last.mark,
-    );
+    return hit(last, last.elLen > 0 ? last.elLen - 1 : 0, false);
   }
+
+  /// How far (paragraph px) outside a character's box a point still counts as over the text.
+  static const _overTextSlop = 0.5;
 
   /// Boxes (page coordinates) covering the characters [start, end) of element
   /// [element]'s text ([DafElement.text], UTF-16 offsets). Empty if the element is not
