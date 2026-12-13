@@ -25,5 +25,6 @@ bool dafRendererSupports(String minimum) {
 List<int>? _parse(String v) {
   final m = RegExp(r'^\s*(\d+)\.(\d+)\.(\d+)(?:[-+].*)?\s*$').firstMatch(v);
   if (m == null) return null;
-  return [for (var i = 1; i <= 3; i++) int.parse(m.group(i)!)];
+  final parts = [for (var i = 1; i <= 3; i++) int.tryParse(m.group(i)!)];
+  return parts.contains(null) ? null : parts.cast<int>();
 }

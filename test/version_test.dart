@@ -23,5 +23,7 @@ void main() {
     expect(dafRendererSupports('1.0.0'), isFalse);
     expect(dafRendererSupports('0.10'), isFalse);
     expect(dafRendererSupports('latest'), isFalse);
+    expect(dafRendererSupports('99999999999999999999.0.0'), isFalse);
+    expect(dafRendererSupports('0.99999999999999999999.0'), isFalse);
   });
 }
