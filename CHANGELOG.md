@@ -6,24 +6,30 @@
   letter and word spacing, mark flag, color, baseline, and the box of every grapheme cluster and word as the
   painting paragraph lays them out; also the header frames (tiles of the frame art as rectangles, circles and
   quadratic paths) and the diagrams (rectangle, 1-bit mask, `alphaMask()`, alternative text). Computed on the
-  first call and kept until `dispose`. `paintTransform(dst)` is the transform `paintPage` applies.
+  first call and kept until `releaseLayoutExport()` or `dispose`; while kept it counts in `estimatedBytes`
+  (`kDafBytesPerExportBox`). A raised mark's run gives its `rise` above the line's baseline (for a PDF text
+  rise). The face the engine falls back to for a character is not exposed (`ui.Paragraph` does not report it).
+  `paintTransform(dst)` is the transform `paintPage` applies.
 - Decorations: `DafDecoration` (a `DafTextRange`, a color, `DafDecorationStyle.fill`, `underline` or
   `outline`, under or over the text) on `DafPageView.decorations`, `DafSelectablePage.decorations` and
   `paintPage(decorations:)`, independent of the selection; `DafPreparedPage.decorationRects`. An equal list does
   not repaint. Without decorations a page paints exactly as in 0.9.0.
 - `DafTextIndex.find(query, {normalize, stream})`: matches in a page's streams, wrapping from line to line,
-  skipping reference marks, with a per-cluster normalizer to ignore nikud, ta'amim or punctuation
+  skipping reference marks (a match around a mark has a range on each side of it), with a per-cluster normalizer to ignore nikud, ta'amim or punctuation
   (`DafTextMatch`). `rangesForSource` maps a source line and word range to page ranges, `sourcesForRange` maps
   a page range back to source words (`DafSourceRange`), and `rangesBetween` splits two positions into ranges.
   `DafSourceSpan.sourceIndex`.
 - Selection: `selectWordAt`, `selectLineAt`, `selectParagraphAt` (the run's source segment), `selectAll` (a
   stream of a page), `selectPage` (every stream), `moveFocus` by `DafTextGranularity.character`, `word`,
   `line`, `lineBoundary` or `stream` in reading order, with or without extending, `start`/`end`,
-  `selectedPage` and `indexOf`.
+  `selectedPage` and `indexOf`. A page selection shows no handles and is not extended.
 - `DafHit` tells the run's text and source (`runText`, `runSource`, `source`), the source word at the point
-  (`sourceWord`) and whether the point is on a character (`isOverText`).
+  (`sourceWord`) and whether the point is on a character (`isOverText`). An element whose laid-out text is
+  under the point now wins over one whose box merely contains it, and text overflowing its box answers.
 - `DafSelectablePage.semanticsLabel`, `anchorHandleLabel` and `extentHandleLabel` (the Hebrew labels stay the
-  defaults).
+  defaults), and `color` for the handles and the selection. Without it the color is the ambient
+  `DefaultSelectionStyle.cursorColor` (under a `MaterialApp`, the theme's cursor color, by default its primary
+  color, as before); the widget no longer imports the Material library.
 - `kDafRendererVersion`, `kDafMaxPageFormatVersion` and `dafRendererSupports(minimum)`, so a host can refuse an
   edition that needs a newer renderer.
 - The header frame is painted from the same shapes the export gives (pixel for pixel as before). Page payload

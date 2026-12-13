@@ -138,8 +138,9 @@ class _ExampleAppState extends State<ExampleApp> {
   var dark = false;
   String status = '';
 
-  /// The tapped word, underlined with a decoration.
+  /// The tapped word on page [tappedPage], underlined with a decoration.
   List<DafDecoration> tapped = const [];
+  int? tappedPage;
 
   @override
   void initState() {
@@ -225,6 +226,7 @@ class _ExampleAppState extends State<ExampleApp> {
     }
     setState(() {
       status = h == null ? 'nothing here' : h.toString();
+      tappedPage = index;
       tapped = h == null || !h.isOverText
           ? const []
           : [
@@ -284,7 +286,11 @@ class _ExampleAppState extends State<ExampleApp> {
                             onTapUp: (d) => onTap(page, d.localPosition, size),
                             child: SizedBox.fromSize(
                               size: size,
-                              child: DafPageView(page: page, viewport: viewport, decorations: tapped),
+                              child: DafPageView(
+                                page: page,
+                                viewport: viewport,
+                                decorations: tappedPage == index ? tapped : const [],
+                              ),
                             ),
                           ),
                         );

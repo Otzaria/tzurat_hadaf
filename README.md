@@ -269,7 +269,9 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
   `DafElement.text`. `source` is the run's `DafTextSource` (from `srcs`), `sourceWord` the word at the point in
   that source (`DafRunSource.firstWord` plus the words of the run before it), `isMark` and `runText` tell a
   reference mark and its letter (make it tappable), and `isOverText` is true only on a character's box, not on
-  the empty room of a short or centered line's box (show a text cursor only then).
+  the empty room of a short or centered line's box (show a text cursor only then). An element whose
+  laid-out text is under the point wins over one whose box merely contains it, and text that overflows its
+  box (a wider host font) still answers; lines that the data draws over each other stay ambiguous.
 - `boxesForRange(element, start, end)`: rectangles covering a character range of one element.
 - `elementRect(element)`, `drawnElements`, `toPage(local, widgetSize)`, `fromPage(...)`,
   `RenderDafPage.toPage(local)`.
@@ -279,13 +281,16 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
   (`DafTextRange(element, start, end)`, `DafTextPosition`), the same as `DafHit.offset` and `boxesForRange`.
 - `find(query, {normalize, stream})`: every occurrence, as `DafTextMatch(stream, ranges)`. A stream's lines
   are searched as one text joined by spaces, so a match wraps from line to line (one range per line); runs of
-  white space count as one space and reference marks are skipped. `normalize` is called per grapheme cluster
+  white space count as one space and reference marks are skipped (a match around a mark gets a range
+  on each side of it, so a decoration does not paint the mark). `normalize` is called per grapheme cluster
   (and on the query) to ignore nikud, ta'amim or punctuation the way the host's search does: return the bare
   letter, or '' to drop the cluster.
 - `rangesForSource({ref, lineIndex, title, sourceIndex, wordStart, wordEnd})`: where a source anchor (a line
   of the source book, optionally words [wordStart, wordEnd)) is on the page. `sourcesForRange(range)`: the
   other way, `DafSourceRange(source, sourceIndex, wordStart, wordEnd)` per source. Words are counted per run
   from `DafRunSource.firstWord` (the word its first letter belongs to), one more per later word of the run.
+  An empty range is a caret on the character at its offset (at the end of a line, on its last character, as
+  the hit test answers there).
 - `rangesBetween(start, end)`: the ranges between two positions of a stream, in stream order.
 
 **Selection** (`DafSelectionController`)
@@ -294,7 +299,8 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 - Clicks: `selectWordAt` (double click), `selectLineAt` and `selectParagraphAt` (triple click; a paragraph is
   the stream's text from the same source segment as the clicked run, else the line).
 - `selectAll(page, {stream})` selects a stream on a page; `selectPage(page)` every stream of it
-  (`selectedPage`; its text gives one stream per line).
+  (`selectedPage`; its text gives one stream per line). A page selection has no single end: `extend`,
+  `extendGlyph` and `moveFocus` leave it as it is, and `DafSelectablePage` shows no handles for it.
 - Keys: `moveFocus(DafTextGranularity.character | word | line | lineBoundary | stream, forward:, extend:)`
   moves the extent in reading order (forward = toward the end of the text, which is to the left: map
   ArrowLeft to `forward: true`); without `extend` the selection collapses there. Lines are the stream's next
@@ -312,7 +318,9 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 
 **Accessibility**: `DafSelectablePage(semanticsLabel:, anchorHandleLabel:, extentHandleLabel:)`: the page's label
 for screen readers (e.g. "ברכות ב ע"א") and the selection handles' labels (default "תחילת הבחירה" and
-"סוף הבחירה").
+"סוף הבחירה"). `DafSelectablePage(color:)` sets the handles' color (the selection is painted in it at 28%
+opacity); by default it is the ambient `DefaultSelectionStyle.cursorColor`, which a `MaterialApp` sets to the
+theme's text cursor color (its primary color unless `textSelectionTheme.cursorColor` is set).
 
 **Versions**: `kDafRendererVersion` (the package version, '0.10.0'), `kDafMaxPageFormatVersion` (the highest page
 `v` it reads, 2) and `dafRendererSupports(minimum)`: an edition whose recipe needs a newer renderer
@@ -322,7 +330,8 @@ for screen readers (e.g. "ברכות ב ע"א") and the selection handles' label
 
 `DafPreparedPage.exportLayout()` returns everything the page paints, read-only, so a host can draw the page
 again elsewhere, for example into a vector PDF with its own OpenType shaper and embedded fonts. It is
-computed on the first call (never while painting) and kept until `dispose()`.
+computed on the first call (never while painting) and kept until `releaseLayoutExport()` or `dispose()`;
+while kept it counts in `estimatedBytes` (`kDafBytesPerExportBox` per box, about 1.5 MB for a typical page).
 
 All coordinates are page coordinates (logical px at `layoutWidth`, x from the left, y from the top):
 `DafLayoutExport.size` is the page size, and `paintTransform(dst)` is the transform `paintPage` applies to
@@ -343,13 +352,19 @@ draw it into `dst` (a translation and a uniform scale of `dst.width / layoutWidt
    tracked letters and the `wordSpacing` after spaces (px before `scaleX`), `isMark` and the run's
    `baseline` (a mark's is raised).
 
-Each run has `clusters` (one box per grapheme cluster, a letter with its marks) and `words` (one per word),
-as laid out by the paragraph that paints them: `rect` in page coordinates after `scaleX`, `start`/`end` in
-`DafElement.text`, and `spacing`, the letter or word spacing inside the box (px before `scaleX`). To place
-text exactly, draw each cluster (or each word, keeping the shaper's kerning inside it) right to left at its
-box, at the run's baseline and size, scaled by the line's `scaleX`: in right-to-left text the engine puts a
-letter's spacing at its right, so the glyph starts at `rect.left` and spans `rect.width - spacing * scaleX`.
-The engine picks a fallback family per character; a host whose fonts lack a character resolves it the same
+Each run has `clusters` (one box per grapheme cluster, a letter with its marks) and `words` (one per word), as
+laid out by the paragraph that paints them: `rect` in page coordinates after `scaleX` (horizontally the
+advance with its spacing, vertically the font's ascent to descent for that text, not the line box, which is
+`DafExportLine.bounds`), `start`/`end` in `DafElement.text`, and `spacing`, the letter or word spacing inside
+the box (px before `scaleX`). To place text exactly, draw each cluster (or each word, keeping the shaper's
+kerning inside it) right to left at its box, at the run's baseline and size, scaled by the line's `scaleX`: in
+right-to-left text the engine puts a letter's spacing at its right, so the glyph starts at `rect.left` and
+spans `rect.width - spacing * scaleX` (checked by rendering OT Vilna at `track` 0.08: the ink of each tracked
+letter starts at its box's left edge, and the gap before the next letter is inside that letter's box).
+A mark's run also gives its `rise` above the line's baseline (`baseline + rise` is the line's), so a PDF can
+keep it on its line with a text rise (`Ts`). The engine picks a fallback family per character, and a host
+cannot learn from the package whether, or for which characters, it drew a fallback or system face:
+`ui.Paragraph` does not expose the face of a glyph. A host whose fonts lack a character resolves it its own
 way. Word boxes agree with `boxesForRange`, and a run's cluster widths add up to its width.
 
 The page border of `DafPageView` (`DafStyle.showPageBorder`) is display chrome outside `paintPage` and is not
