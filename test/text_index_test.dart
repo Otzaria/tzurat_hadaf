@@ -94,7 +94,8 @@ void main() {
         ),
       ]);
       final m = DafTextIndex(page).find('אמר רב הונא');
-      expect(m.single.ranges, [const DafTextRange(0, 0, 13)]);
+      // the mark (offset 7) is not covered
+      expect(m.single.ranges, [const DafTextRange(0, 0, 7), const DafTextRange(0, 9, 13)]);
     });
 
     test('rangesBetween follows the stream order', () {
@@ -167,6 +168,9 @@ void main() {
       expect(index.sourcesForRange(const DafTextRange(0, 5, 11)), [DafSourceRange(page.sourceDetails[0], 0, 4, 6)]);
       // a caret inside word 6 (טיכ)
       expect(index.sourcesForRange(const DafTextRange(0, 14, 14)), [DafSourceRange(page.sourceDetails[0], 0, 6, 7)]);
+      // a caret at the end of the line is on its last word, as a hit test there answers
+      expect(index.sourcesForRange(const DafTextRange(1, 15, 15)), [DafSourceRange(page.sourceDetails[1], 1, 1, 2)]);
+      expect(index.sourcesForRange(const DafTextRange(1, 0, 0)), [DafSourceRange(page.sourceDetails[0], 0, 7, 8)]);
       // white space alone touches no word; the mark has no source
       expect(index.sourcesForRange(const DafTextRange(0, 3, 4)), isEmpty);
       expect(index.sourcesForRange(const DafTextRange(0, 7, 8)), isEmpty);

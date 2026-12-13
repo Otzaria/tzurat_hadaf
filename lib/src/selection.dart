@@ -45,8 +45,14 @@ class DafTextRange {
 
   /// Index of the element in [DafPage.elements].
   final int element;
-  final int start, end;
 
+  /// The first character's UTF-16 offset in [DafElement.text].
+  final int start;
+
+  /// The UTF-16 offset after the last character (exclusive).
+  final int end;
+
+  /// Whether the range holds no character (a caret when [start] == [end]).
   bool get isEmpty => end <= start;
 
   @override
@@ -60,14 +66,17 @@ class DafTextRange {
   String toString() => 'DafTextRange($element, $start, $end)';
 }
 
-/// One match of [DafTextIndex.find]: its ranges in stream order, one per element it touches (a match
-/// can wrap from line to line).
+/// One match of [DafTextIndex.find]: its ranges in stream order, one per stretch of an element it touches
+/// (a match can wrap from line to line, and a reference mark inside it splits its range, so the mark is
+/// not covered).
 @immutable
 class DafTextMatch {
   const DafTextMatch(this.stream, this.ranges);
 
   /// The selection stream the match is in.
   final String stream;
+
+  /// The match's ranges in stream order; a reference mark inside the match is between two of them.
   final List<DafTextRange> ranges;
 
   @override
@@ -79,11 +88,18 @@ class DafTextMatch {
 @immutable
 class DafSourceRange {
   const DafSourceRange(this.source, this.sourceIndex, this.wordStart, this.wordEnd);
+
+  /// The source the words come from.
   final DafTextSource source;
 
   /// Index of [source] in [DafPage.sourceDetails].
   final int sourceIndex;
-  final int wordStart, wordEnd;
+
+  /// The first word, counted as [DafRunSource.firstWord] counts them.
+  final int wordStart;
+
+  /// The word after the last one (exclusive).
+  final int wordEnd;
 
   @override
   bool operator ==(Object other) =>
@@ -192,7 +208,8 @@ class DafTextIndex {
   /// Every occurrence of [query] in the page's streams (or only in [stream]), in stream order.
   ///
   /// The lines of a stream are searched as one text, joined by a space, so a match can wrap from line to
-  /// line; runs of white space count as one space, and reference marks (`mk` runs) are skipped. With
+  /// line; runs of white space count as one space, and reference marks (`mk` runs) are skipped: a match
+  /// around one gets a range on each side of it, none covering it. With
   /// [normalize], each grapheme cluster of the text and of the query is compared as `normalize(cluster)`:
   /// a host can drop nikud and ta'amim (return the letter), punctuation (return '') or fold final letters,
   /// the way its search does. It must depend only on its argument. A cluster normalized to white space
@@ -219,16 +236,32 @@ class DafTextIndex {
           if (m == null) continue;
           final (el, a, b) = m;
           final last = ranges.isEmpty ? null : ranges.last;
-          if (last != null && last.element == el) {
+          // a skipped mark between two pieces splits the range, so a decoration leaves it alone
+          final marks = _marks[el] ?? const <(int, int)>[];
+          if (last != null && last.element == el && !marks.any((m) => m.$1 >= last.end && m.$1 < a)) {
             ranges[ranges.length - 1] = DafTextRange(el, math.min(last.start, a), math.max(last.end, b));
           } else {
             ranges.add(DafTextRange(el, a, b));
           }
         }
-        if (ranges.isNotEmpty) out.add(DafTextMatch(name, ranges));
+        final trimmed = [for (final r in ranges) ?_trim(r)];
+        if (trimmed.isNotEmpty) out.add(DafTextMatch(name, trimmed));
       }
     }
     return out;
+  }
+
+  /// [r] without white space at its ends, or null when nothing else is left.
+  DafTextRange? _trim(DafTextRange r) {
+    final text = fragments[r.element]!.text;
+    var a = r.start, b = r.end;
+    while (a < b && isSpaceUnit(text.codeUnitAt(a))) {
+      a++;
+    }
+    while (b > a && isSpaceUnit(text.codeUnitAt(b - 1))) {
+      b--;
+    }
+    return a < b ? DafTextRange(r.element, a, b) : null;
   }
 
   /// The normalized text of [parts] (element, text, mark ranges) joined by single spaces, and for each of
@@ -315,14 +348,16 @@ class DafTextIndex {
   }
 
   /// The source words [range] covers: per source, the words it touches, in the order they appear.
-  /// Text without a source is left out.
+  /// Text without a source is left out. An empty range is a caret on the character at its offset; at the
+  /// end of the element, on the last character, as [DafPreparedPage.hitTest] answers there.
   List<DafSourceRange> sourcesForRange(DafTextRange range) {
     final f = fragments[range.element];
     if (f == null) return const [];
     final out = <DafSourceRange>[];
+    final at = range.isEmpty && range.start >= f.text.length && f.text.isNotEmpty ? f.text.length - 1 : range.start;
     for (final span in f.sources) {
       var a = math.max(range.start, span.start), b = math.min(range.end, span.end);
-      final caret = range.isEmpty && span.start <= range.start && range.start < span.end;
+      final caret = range.isEmpty && span.start <= at && at < span.end;
       // white space at either end touches no word
       while (a < b && isSpaceUnit(f.text.codeUnitAt(a))) {
         a++;
@@ -332,7 +367,7 @@ class DafTextIndex {
       }
       if (a >= b && !caret) continue;
       final text = f.text.substring(span.start, span.end);
-      final w0 = span.firstWord + wordOrdinalAt(text, (caret ? range.start : a) - span.start);
+      final w0 = span.firstWord + wordOrdinalAt(text, (caret ? at : a) - span.start);
       final w1 = caret ? w0 + 1 : span.firstWord + wordOrdinalAt(text, b - 1 - span.start) + 1;
       final i = out.indexWhere((r) => r.sourceIndex == span.sourceIndex);
       if (i < 0) {
@@ -628,8 +663,9 @@ class DafSelectionController extends ChangeNotifier {
 
   /// Selects every stream of [page] (Ctrl+A on the page). [ranges] covers every line of the page,
   /// [selectedText] gives each stream on its own line (in the order the page data first shows them) and
-  /// [selectedSources] every source. [stream] is null, so dragging or [moveFocus] does not extend it;
-  /// [begin] starts a new selection.
+  /// [selectedSources] every source. [stream] is null: it has no single end, so [extend], [extendGlyph]
+  /// and [moveFocus] leave it as it is and [DafSelectablePage] shows no handles for it; [begin] starts a
+  /// new selection.
   void selectPage(int page) {
     final index = _indices[page];
     if (index == null || index.fragments.isEmpty) return;
