@@ -20,6 +20,19 @@ export 'src/engine.dart'
         kDafMaxTrack,
         kDafMinRashiEm,
         kDafSqueezeFloor;
+export 'src/layout_export.dart'
+    show
+        DafExportBox,
+        DafExportDiagram,
+        DafExportFrame,
+        DafExportLine,
+        DafExportRun,
+        DafFrameCircle,
+        DafFramePath,
+        DafFrameRect,
+        DafFrameShape,
+        DafFrameTile,
+        DafLayoutExport;
 export 'src/metrics.dart' show DafFontMetrics;
 export 'src/model.dart'
     show

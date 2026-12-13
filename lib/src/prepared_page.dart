@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:characters/characters.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/rendering.dart' show Matrix4;
 
 import 'decoration.dart';
 import 'engine.dart';
 import 'frame_painter.dart';
+import 'layout_export.dart';
 import 'diagram_painter.dart';
 import 'model.dart';
 import 'style.dart';
@@ -581,12 +583,141 @@ class DafPreparedPage {
     return out;
   }
 
+  // ---- layout export ----
+
+  DafLayoutExport? _export;
+
+  /// Everything [paintContent] draws, for redrawing the page elsewhere (see [DafLayoutExport]): the
+  /// lines with their runs, fonts, spacing and the boxes of each cluster and word as the painting
+  /// paragraphs lay them out, the header frames and the diagrams. Computed on the first call and kept
+  /// until [dispose]; throws a [StateError] once disposed.
+  DafLayoutExport exportLayout() {
+    if (_disposed) throw StateError('exportLayout() on a disposed DafPreparedPage');
+    return _export ??= DafLayoutExport(
+      size: size,
+      paper: style.paper,
+      ink: style.ink,
+      frames: List.unmodifiable([
+        for (final it in layout.items)
+          if (it.frame != null)
+            DafExportFrame(
+              element: it.index,
+              rect: it.frame!,
+              borderWidth: (it.el.borderWidth ?? 0) / 100 * layout.width,
+              tiles: List.unmodifiable(FramePainter.tiles(it.frame!, (it.el.borderWidth ?? 0) / 100 * layout.width)),
+            ),
+      ]),
+      diagrams: List.unmodifiable([
+        for (var i = 0; i < page.elements.length; i++)
+          if (page.elements[i].diagram case final mask?)
+            DafExportDiagram(
+              element: i,
+              rect: Rect.fromLTWH(
+                page.elements[i].left! * size.width / 100,
+                page.elements[i].top! * size.height / 100,
+                page.elements[i].width! * size.width / 100,
+                page.elements[i].height! * size.height / 100,
+              ),
+              mask: mask,
+              altText: page.elements[i].text,
+            ),
+      ]),
+      lines: List.unmodifiable([for (final d in _drawn) _exportLine(d)]),
+    );
+  }
+
+  DafExportLine _exportLine(_Drawn d) {
+    final it = d.item;
+    final tracked = it.track > 0 ? trackSegments(it.pieces) : null;
+    final runs = <DafExportRun>[];
+    var mi = 0;
+    for (final s in d.segs) {
+      final p = it.pieces[s.run];
+      final mark = s.mark && mi < d.marks.length ? d.marks[mi] : null;
+      if (s.mark) mi++;
+      // the boxes of the run's characters [a, b) (run offsets), page coordinates
+      Rect box(int a, int b) {
+        final List<ui.TextBox> boxes;
+        var shift = Offset.zero;
+        if (mark != null) {
+          boxes = mark.para.getBoxesForRange(a, b);
+          shift = Offset(mark.dx, mark.dy);
+        } else if (s.mark) {
+          boxes = d.para.getBoxesForRange(s.paraStart, s.paraStart + s.paraLen);
+        } else {
+          boxes = d.para.getBoxesForRange(s.paraStart + a, s.paraStart + b);
+        }
+        Rect? r;
+        for (final tb in boxes) {
+          final x = d.fromPara(tb.toRect().shift(shift));
+          r = r == null ? x : r.expandToInclude(x);
+        }
+        return r ?? d.fromPara(Rect.fromLTWH(0, 0, 0, 0).shift(shift));
+      }
+
+      final letter = tracked == null || s.mark ? 0.0 : it.track * p.emSize;
+      final spaceExtra = s.mark ? 0.0 : it.wordSpacing;
+      final segs = tracked?[s.run];
+      final clusters = <DafExportBox>[];
+      var at = 0, gi = 0;
+      for (final g in p.text.characters) {
+        final e = s.mark
+            ? 0.0
+            : (segs != null && gi < segs.length && segs[gi].$2 ? letter : (g == ' ' ? spaceExtra : 0.0));
+        clusters.add(DafExportBox(g, s.elStart + at, s.elStart + at + g.length, box(at, at + g.length), e));
+        at += g.length;
+        gi++;
+      }
+      final words = <DafExportBox>[];
+      for (final (a, b) in wordRanges(p.text)) {
+        var e = 0.0;
+        for (final c in clusters) {
+          if (c.start >= s.elStart + a && c.end <= s.elStart + b) e += c.spacing;
+        }
+        words.add(DafExportBox(p.text.substring(a, b), s.elStart + a, s.elStart + b, box(a, b), e));
+      }
+      runs.add(
+        DafExportRun(
+          run: s.run,
+          start: s.elStart,
+          end: s.elStart + s.elLen,
+          text: p.text,
+          role: p.role,
+          fontFamily: p.family,
+          fontFamilyFallback: List.unmodifiable(p.fonts.fallback),
+          fontWeight: p.weight,
+          fontSize: p.fontSize,
+          emSize: p.emSize,
+          letterSpacing: letter,
+          wordSpacing: spaceExtra,
+          isMark: s.mark,
+          color: style.ink,
+          baseline: mark != null ? d.offset.dy + mark.dy + mark.para.alphabeticBaseline : it.baseline,
+          clusters: List.unmodifiable(clusters),
+          words: List.unmodifiable(words),
+        ),
+      );
+    }
+    return DafExportLine(
+      element: it.index,
+      bounds: d.bounds,
+      baseline: it.baseline,
+      scaleX: it.scaleX,
+      anchorRight: it.anchorRight,
+      origin: d.offset,
+      wordSpacing: it.wordSpacing,
+      track: it.track,
+      runs: List.unmodifiable(runs),
+    );
+  }
+
   /// Frees the paragraphs. Painting a disposed page draws only the paper.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _paragraphs = 0;
     _decorationRects.clear();
+    _export = null;
     for (final ch in _chunks) {
       ch.picture.dispose();
     }
