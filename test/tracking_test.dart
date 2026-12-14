@@ -199,6 +199,33 @@ void main() {
       expect(segs, [('\u05d0', false), ('\u2060', false), ('\u05d1', true), ('\u05d2', true)]);
     });
 
+    test('a space before a word of word joiners only is drawn as a joiner', () {
+      final ps = pieces([
+        ['\u05d0 \u2060 \u05d1 \u2060', <String>[]],
+      ]);
+      expect(ps.single.text, '\u05d0\u2060\u2060 \u05d1\u2060\u2060');
+      expect(Engine.countSpaces(ps), 1);
+    });
+
+    test('a hidden word adds no width to the line', () {
+      final page = _page(
+        ['line', 'g'],
+        dw: 50,
+        runs: [
+          ['\u05d0\u05d1 \u2060 \u05d2\u05d3', <String>[]],
+        ],
+      );
+      final plain = _page(
+        ['line', 'g'],
+        dw: 50,
+        runs: [
+          ['\u05d0\u05d1 \u05d2\u05d3', <String>[]],
+        ],
+      );
+      double natural(DafPage p) => _engine(p).natural(_engine(p).pieces(p.elements.single, _base));
+      expect(natural(page), closeTo(natural(plain), 0.01));
+    }, skip: !fontsAvailable);
+
     test('an ASCII quote between two Hebrew letters counts as gershayim or geresh', () {
       List<(String, bool)> segs(String text) => trackSegments(
         pieces([

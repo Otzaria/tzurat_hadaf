@@ -2,6 +2,8 @@
 
 - Tracking: a word joiner (U+2060) does not end the word, so the letter after it is still spaced; other
   format characters still end it.
+- A space before a word of word joiners only (text a host hid in place, keeping the word count) is drawn
+  as a joiner: no width and no justification, so the line has no double gap. Offsets do not move.
 - `isSpaceUnit` and `wordRanges` are public: the reference implementation of the word rule in DAF-FORMAT
   "Counting source words" (white space is the JavaScript `\s` set, which unlike Dart's `\s` includes U+0085).
 - `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith` cover every field, so a host that transforms

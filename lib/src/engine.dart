@@ -429,10 +429,16 @@ class Engine {
       }
       // Marks and small text inside the gloss keep their own size, as in the print.
       if (gloss && !ownSize) size *= rashiScale;
-      out.add(Piece(r.text, role, w, size, fonts, mark: mark));
+      out.add(
+        Piece(mark ? r.text : r.text.replaceAll(_spaceBeforeJoiners, '\u2060'), role, w, size, fonts, mark: mark),
+      );
     }
     return out;
   }
+
+  /// A space before a word of word joiners only (text a host hid in place) is drawn as a joiner: no width and
+  /// no justification. The length is kept, so offsets do not move.
+  static final _spaceBeforeJoiners = RegExp(' (?=\u2060+(?: |\$))');
 
   double spaceEm(DafFontRole role, [DafFonts? elementFonts]) {
     final fonts = elementFonts ?? this.fonts;
