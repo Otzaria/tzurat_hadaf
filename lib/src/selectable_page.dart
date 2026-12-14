@@ -42,9 +42,9 @@ class DafSelectablePage extends StatelessWidget {
   /// ([DafPageView.decorations]).
   final List<DafDecoration> decorations;
 
-  /// The color of the selection handles; the selection is painted in it at 28% opacity. Null: the
+  /// The color of the selection handles; the selection is painted in it at 28% of its alpha. Null: the
   /// ambient [DefaultSelectionStyle.cursorColor] (under a MaterialApp, the theme's text cursor color, by
-  /// default its primary color).
+  /// default its primary color; a nested Theme that changes only its primary color does not change it).
   final Color? color;
 
   static const _fallbackColor = Color(0xFF1A73E8);
@@ -118,7 +118,9 @@ class DafSelectablePage extends StatelessWidget {
               decorations: decorations,
             ),
             Positioned.fill(
-              child: IgnorePointer(child: CustomPaint(painter: _SelectionPainter(rects, color.withValues(alpha: .28)))),
+              child: IgnorePointer(
+                child: CustomPaint(painter: _SelectionPainter(rects, color.withValues(alpha: color.a * .28))),
+              ),
             ),
             ?a,
             ?b,

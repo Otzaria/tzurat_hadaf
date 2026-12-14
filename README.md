@@ -265,13 +265,15 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 
 **Hit testing** (page coordinates = logical px at `layoutWidth`)
 - `hitTest(point, {stream, nearest})` returns `DafHit(element, run, offset, runOffset, isMark, runText, runSource,
-  source, sourceWord, isOverText)`, or null outside every element box. `offset` is a UTF-16 offset into
+  source, sourceWord, isOverText)`, or null when the point is neither in an element's box nor on one of its
+  glyphs or raised marks. `offset` is a UTF-16 offset into
   `DafElement.text`. `source` is the run's `DafTextSource` (from `srcs`), `sourceWord` the word at the point in
   that source (`DafRunSource.firstWord` plus the words of the run before it), `isMark` and `runText` tell a
   reference mark and its letter (make it tappable), and `isOverText` is true only on a character's box, not on
-  the empty room of a short or centered line's box (show a text cursor only then). An element whose
-  laid-out text is under the point wins over one whose box merely contains it, and text that overflows its
-  box (a wider host font) still answers; lines that the data draws over each other stay ambiguous.
+  the empty room of a short or centered line's box (show a text cursor only then). A raised mark under the
+  point wins, then an element with a glyph under the point, over one whose box merely contains it; a glyph
+  that overflows its element's box (a wider host font) still answers. Off the text, the element whose box's
+  vertical center is nearest answers; lines that the data draws over each other stay ambiguous.
 - `boxesForRange(element, start, end)`: rectangles covering a character range of one element.
 - `elementRect(element)`, `drawnElements`, `toPage(local, widgetSize)`, `fromPage(...)`,
   `RenderDafPage.toPage(local)`.
@@ -296,6 +298,9 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 **Selection** (`DafSelectionController`)
 - `begin`, `extend`, `extendGlyph`, `clear`; `anchor`/`extent` as set, `start`/`end` (and `ordered`) in
   reading order; `ranges(page)`, `selectedText()`, `selectedSources()`, `indexOf(page)`.
+- `selectedTextNow()` / `selectedSourcesNow()`: the same answers synchronously, from the registered pages
+  only (null when a page of the selection is not registered); the async ones load the missing pages and
+  compute them the same way, a page selection included.
 - Clicks: `selectWordAt` (double click), `selectLineAt` and `selectParagraphAt` (triple click; a paragraph is
   the stream's text from the same source segment as the clicked run, else the line).
 - `selectAll(page, {stream})` selects a stream on a page; `selectPage(page)` every stream of it
@@ -319,8 +324,10 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 **Accessibility**: `DafSelectablePage(semanticsLabel:, anchorHandleLabel:, extentHandleLabel:)`: the page's label
 for screen readers (e.g. "ברכות ב ע"א") and the selection handles' labels (default "תחילת הבחירה" and
 "סוף הבחירה"). `DafSelectablePage(color:)` sets the handles' color (the selection is painted in it at 28%
-opacity); by default it is the ambient `DefaultSelectionStyle.cursorColor`, which a `MaterialApp` sets to the
-theme's text cursor color (its primary color unless `textSelectionTheme.cursorColor` is set).
+opacity, times the color's own alpha); by default it is the ambient `DefaultSelectionStyle.cursorColor`, which
+a `MaterialApp` sets to the theme's text cursor color (its primary color unless
+`textSelectionTheme.cursorColor` is set). A nested `Theme` or `TextSelectionTheme` passes on its cursor color
+only when it sets one: a nested `Theme` that changes only `colorScheme.primary` does not recolor the handles.
 
 **Versions**: `kDafRendererVersion` (the package version, '0.10.0'), `kDafMaxPageFormatVersion` (the highest page
 `v` it reads, 2) and `dafRendererSupports(minimum)`: an edition whose recipe needs a newer renderer

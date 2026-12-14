@@ -65,6 +65,8 @@ void main() {
     s.selectParagraphAt(0, 1, 2);
     expect(await s.selectedText(), 'שלש ארבע חמש');
     expect((await s.selectedSources()).single.ref, 'ב');
+    s.selectParagraphAt(0, 0, 12); // at the line end: its last character's paragraph
+    expect(await s.selectedText(), 'שלש ארבע חמש');
     s.selectParagraphAt(0, 2, 0); // no source: the line
     expect(await s.selectedText(), 'שש');
   });
@@ -139,5 +141,43 @@ void main() {
     d.begin(0, 0, 0);
     d.moveFocus(DafTextGranularity.character, forward: true);
     expect(await d.selectedText(), 'שָׁ');
+  });
+
+  test('selectedTextNow and selectedSourcesNow answer from registered pages, like the async ones', () async {
+    const a = DafTextSource(ref: 'א'), b = DafTextSource(ref: 'ב');
+    final sourced = page(
+      [
+        line('', 'g', 0, runs: [const DafRun('תנו רבנן', [], DafRunSource(0, 0))]),
+        line('', 'r', 0, runs: [const DafRun('פירוש', [], DafRunSource(1, 0))]),
+      ],
+      sources: [a, b],
+    );
+    final next = page([line('בערבין', 'g', 0)], name: '2b');
+    final c = DafSelectionController(length: 3, loader: (i) async => i == 0 ? sourced : next);
+    addTearDown(c.dispose);
+    c.register(0, sourced);
+    expect(c.selectedTextNow(), '');
+    expect(c.selectedSourcesNow(), isEmpty);
+
+    c.begin(0, 0, 0);
+    c.extend(0, 0, 3);
+    expect(c.selectedTextNow(), 'תנו');
+    expect(c.selectedSourcesNow()!.map((s) => s.ref), ['א']);
+
+    // the whole page: every stream, every source
+    c.selectPage(0);
+    expect(c.selectedTextNow(), 'תנו רבנן\nפירוש');
+    expect(c.selectedTextNow(), await c.selectedText());
+    expect(c.selectedSourcesNow()!.map((s) => s.ref), ['א', 'ב']);
+    expect((await c.selectedSources()).map((s) => s.ref), ['א', 'ב']);
+
+    // across page 1, which is not registered: null now, loaded by the async ones
+    c.register(2, next);
+    c.begin(0, 0, 4);
+    c.extend(2, 0, 6);
+    expect(c.selectedTextNow(), isNull);
+    expect(c.selectedSourcesNow(), isNull);
+    expect(await c.selectedText(), 'רבנן בערבין בערבין');
+    expect((await c.selectedSources()).map((s) => s.ref), ['א']);
   });
 }

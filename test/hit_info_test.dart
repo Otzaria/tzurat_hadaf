@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
+import 'helpers.dart';
+
 DafPage sourcedPage() => DafPage.fromJson({
   'v': 1,
   'tract': 'test',
@@ -131,6 +133,15 @@ void main() {
     selection.extendGlyph(0, 0, 2);
     expect(selection.moveFocus(DafTextGranularity.word, forward: true), isFalse);
     expect((selection.anchor, selection.extent), before);
+    // without Shift an arrow collapses it to its end (forward) or its start
+    expect(selection.moveFocus(DafTextGranularity.word, forward: true, extend: false), isTrue);
+    expect(selection.selectedPage, isNull);
+    (int, int, int) at(DafTextPosition? p) => (p!.page, p.element, p.offset);
+    expect((at(selection.anchor), at(selection.extent)), (at(before.$2), at(before.$2)));
+    expect(selection.stream, isNotNull);
+    selection.selectPage(0);
+    expect(selection.moveFocus(DafTextGranularity.character, forward: false, extend: false), isTrue);
+    expect((at(selection.anchor), at(selection.extent)), (at(before.$1), at(before.$1)));
     handle.dispose();
   });
 
@@ -221,5 +232,12 @@ void main() {
     expect(overflow.element, 2);
     expect(overflow.offset, 20);
     expect(overflow.isOverText, isTrue);
+  });
+
+  test('a tall run raises no line over the blank room of the element above', () {
+    final page = DafPreparedPage.prepare(fixture('ברכות__ב-ב'));
+    addTearDown(page.dispose);
+    // off every glyph, in the header's box: answered as before the text priority
+    expect(page.hitTest(const Offset(507.5, 36.5))?.element, 178);
   });
 }

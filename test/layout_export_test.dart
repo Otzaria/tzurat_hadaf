@@ -76,7 +76,7 @@ void main() {
             expect(marked.right, closeTo(boxes.single.right, 1e-6));
             expect(run.baseline, lessThan(line.baseline));
             expect(run.rise, greaterThan(0));
-            expect(line.baseline - run.rise, closeTo(run.baseline, 1e-9));
+            expect(line.baseline - run.rise, run.baseline);
             checkedMarks++;
             continue;
           }

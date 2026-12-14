@@ -53,32 +53,34 @@ class _Drawn {
 
   /// Page coords, generous: everything this element may paint (raised marks, cap and lead runs, descenders,
   /// text wider than the box).
-  late final Rect ink = textRect.isEmpty
-      ? bounds.inflate(inkPad)
-      : bounds.inflate(inkPad).expandToInclude(textRect.inflate(inkPad));
+  late final Rect ink = textRect.isEmpty ? bounds.inflate(inkPad) : bounds.inflate(inkPad).expandToInclude(textRect);
 
-  /// The line's text as laid out (page coords), which may leave [bounds] when the host's fonts are wider.
-  late final Rect textRect = () {
-    Rect? r;
-    for (final b in para.getBoxesForRange(0, segs.isEmpty ? 0 : segs.last.paraStart + segs.last.paraLen)) {
-      final x = fromPara(b.toRect());
-      r = r == null ? x : r.expandToInclude(x);
-    }
-    return r ?? Rect.zero;
-  }();
+  /// The laid-out text's boxes, one per run of one style (page coords); text may leave [bounds] when the
+  /// host's fonts are wider.
+  late final List<Rect> textBoxes = [
+    for (final b in para.getBoxesForRange(0, segs.isEmpty ? 0 : segs.last.paraStart + segs.last.paraLen))
+      fromPara(b.toRect()),
+  ];
+
+  /// The union of [textBoxes], a fast reject for [onText].
+  late final Rect textRect = textBoxes.isEmpty ? Rect.zero : textBoxes.reduce((a, b) => a.expandToInclude(b));
 
   /// The raised marks' drawn boxes (page coords).
   late final List<Rect> markRects = [
     for (final m in marks) fromPara(Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height)),
   ];
 
-  /// How directly [p] is on this element: 2 on a raised mark, 1 on its laid-out text, else 0.
+  /// How directly [p] is on this element: 2 on a raised mark, 1 on a glyph of its laid-out text, else 0.
   int onText(Offset p) {
     if (!ink.contains(p)) return 0;
     for (final r in markRects) {
       if (r.contains(p)) return 2;
     }
-    return textRect.contains(p) ? 1 : 0;
+    if (!textRect.contains(p) || !textBoxes.any((r) => r.contains(p))) return 0;
+    // on a glyph's own box, not on the blank room a run's box leaves around it
+    final lp = toPara(p);
+    final box = para.getClosestGlyphInfoForOffset(lp)?.graphemeClusterLayoutBounds;
+    return box != null && box.contains(lp) ? 1 : 0;
   }
 
   double get anchorRight => item.anchorRight;
@@ -244,7 +246,11 @@ class DafPreparedPage {
     final yBot = it.height > 0 ? it.top + it.height : it.baseline + 0.3 * it.baseSize;
     _paragraphs += 1 + marks.length;
     final bounds = Rect.fromLTRB(x0, yTop, it.anchorRight, yBot);
-    _drawn.add(_Drawn(it, para, Offset(dx, dy), marks, segs, bounds, 1.5 * it.baseSize));
+    final d = _Drawn(it, para, Offset(dx, dy), marks, segs, bounds, 1.5 * it.baseSize);
+    // measured here, not on the first hit test or partial paint
+    d.ink;
+    d.markRects;
+    _drawn.add(d);
   }
 
   void _drawElement(Canvas canvas, _Drawn d) {
@@ -510,13 +516,13 @@ class DafPreparedPage {
   /// Indices of the drawn elements, in page order.
   Iterable<int> get drawnElements => _drawn.map((d) => d.item.index);
 
-  /// The element, run and character at [p] (page coordinates), or null if no element
-  /// box contains the point. With [stream], only that selection stream's elements count; with [nearest],
-  /// the element nearest to [p] answers even when no box contains it.
+  /// The element, run and character at [p] (page coordinates), or null when [p] is neither in an element's
+  /// box nor on one of its glyphs or raised marks. With [stream], only that selection stream's
+  /// elements count; with [nearest], the element nearest to [p] answers even when no box contains it.
   ///
-  /// A raised reference mark drawn under [p] wins (it may reach into the line above), then an element
-  /// whose laid-out text is under [p], over one whose box merely contains it; text answers even where it
-  /// overflows its box. Among equals, the one whose box's vertical center is nearest wins (lines the data
+  /// A raised reference mark drawn under [p] wins (it may reach into the line above), then an element with
+  /// a glyph under [p], over one whose box merely contains it; a glyph answers even where it overflows its
+  /// element's box. Off the glyphs the choice is by the boxes alone. Among equals, the one whose box's vertical center is nearest wins (lines the data
   /// draws over each other stay ambiguous).
   ///
   /// The hit also tells the run's text and source, the source word at the point, whether the run is a
@@ -567,11 +573,7 @@ class DafPreparedPage {
     var mi = 0;
     for (final s in d.segs) {
       if (!s.mark) continue;
-      if (mi < d.marks.length) {
-        final m = d.marks[mi];
-        final r = Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height);
-        if (r.contains(lp)) return hit(s, 0, true);
-      }
+      if (mi < d.markRects.length && d.markRects[mi].contains(p)) return hit(s, 0, true);
       mi++;
     }
 
@@ -609,10 +611,7 @@ class DafPreparedPage {
       final a = start < s.elStart ? s.elStart : start;
       final b = end > s.elStart + s.elLen ? s.elStart + s.elLen : end;
       if (s.mark) {
-        if (a < b && mi < d.marks.length) {
-          final m = d.marks[mi];
-          out.add(d.fromPara(Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height)));
-        }
+        if (a < b && mi < d.markRects.length) out.add(d.markRects[mi]);
         mi++;
         continue;
       }
@@ -741,6 +740,7 @@ class DafPreparedPage {
         }
         words.add(DafExportBox(p.text.substring(a, b), s.elStart + a, s.elStart + b, box(a, b), e));
       }
+      final rise = mark != null ? it.baseline - (d.offset.dy + mark.dy + mark.para.alphabeticBaseline) : 0.0;
       runs.add(
         DafExportRun(
           run: s.run,
@@ -757,8 +757,8 @@ class DafPreparedPage {
           wordSpacing: spaceExtra,
           isMark: s.mark,
           color: style.ink,
-          baseline: mark != null ? d.offset.dy + mark.dy + mark.para.alphabeticBaseline : it.baseline,
-          rise: mark != null ? it.baseline - (d.offset.dy + mark.dy + mark.para.alphabeticBaseline) : 0,
+          baseline: it.baseline - rise,
+          rise: rise,
           clusters: List.unmodifiable(clusters),
           words: List.unmodifiable(words),
         ),

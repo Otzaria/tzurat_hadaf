@@ -44,3 +44,18 @@ List<(int, int)> wordRanges(String text) {
   }
   return out;
 }
+
+/// The character a caret at [offset] stands on: at the end of [text], its last character (where the hit
+/// test answers).
+int caretChar(String text, int offset) => offset >= text.length && text.isNotEmpty ? text.length - 1 : offset;
+
+/// [a, b) of [text] without white space at its ends (empty when only white space).
+(int, int) trimSpace(String text, int a, int b) {
+  while (a < b && isSpaceUnit(text.codeUnitAt(a))) {
+    a++;
+  }
+  while (b > a && isSpaceUnit(text.codeUnitAt(b - 1))) {
+    b--;
+  }
+  return (a, b);
+}

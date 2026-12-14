@@ -23,13 +23,19 @@
   stream of a page), `selectPage` (every stream), `moveFocus` by `DafTextGranularity.character`, `word`,
   `line`, `lineBoundary` or `stream` in reading order, with or without extending, `start`/`end`,
   `selectedPage` and `indexOf`. A page selection shows no handles and is not extended.
+- `DafSelectionController.selectedTextNow()` and `selectedSourcesNow()`: the selection's text and sources
+  synchronously from the registered pages (null when one is not registered), a page selection included;
+  `selectedText()` and `selectedSources()` compute them the same way after loading.
 - `DafHit` tells the run's text and source (`runText`, `runSource`, `source`), the source word at the point
   (`sourceWord`) and whether the point is on a character (`isOverText`). An element whose laid-out text is
   under the point now wins over one whose box merely contains it, and text overflowing its box answers.
 - `DafSelectablePage.semanticsLabel`, `anchorHandleLabel` and `extentHandleLabel` (the Hebrew labels stay the
   defaults), and `color` for the handles and the selection. Without it the color is the ambient
-  `DefaultSelectionStyle.cursorColor` (under a `MaterialApp`, the theme's cursor color, by default its primary
-  color, as before); the widget no longer imports the Material library.
+  `DefaultSelectionStyle.cursorColor`, and the widget no longer imports the Material library. Under a
+  `MaterialApp` that is the app theme's cursor color, by default its primary color as before. A nested `Theme`
+  or `TextSelectionTheme` that sets a cursor color applies too; a nested `Theme` that only changes
+  `colorScheme.primary` no longer recolors the handles (pass `color:`). The selection's opacity multiplies the
+  color's own alpha.
 - `kDafRendererVersion`, `kDafMaxPageFormatVersion` and `dafRendererSupports(minimum)`, so a host can refuse an
   edition that needs a newer renderer.
 - The header frame is painted from the same shapes the export gives (pixel for pixel as before). Page payload
