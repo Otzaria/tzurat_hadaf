@@ -190,6 +190,15 @@ void main() {
       ]);
     });
 
+    test('a word joiner is not tracked and does not end the word', () {
+      final segs = trackSegments(
+        pieces([
+          ['\u05d0\u2060\u05d1\u05d2', <String>[]],
+        ]),
+      ).single;
+      expect(segs, [('\u05d0', false), ('\u2060', false), ('\u05d1', true), ('\u05d2', true)]);
+    });
+
     test('an ASCII quote between two Hebrew letters counts as gershayim or geresh', () {
       List<(String, bool)> segs(String text) => trackSegments(
         pieces([

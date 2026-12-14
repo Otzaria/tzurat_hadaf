@@ -121,6 +121,11 @@ List<List<(String, bool)>> trackSegments(List<Piece> ps) {
     }
     final (i, g) = e;
     final c = g.runes.first;
+    // a word joiner joins: it is not tracked and, unlike other format characters, does not end the word
+    if (c == 0x2060) {
+      out[i].add((g, false));
+      continue;
+    }
     final next = j + 1 < gs.length ? gs[j + 1] : null;
     final hebrew =
         _isHebrewLetter(c) ||

@@ -1,5 +1,7 @@
 ## 0.10.0
 
+- Tracking: a word joiner (U+2060) does not end the word, so the letter after it is still spaced; other
+  format characters still end it.
 - `isSpaceUnit` and `wordRanges` are public: the reference implementation of the word rule in DAF-FORMAT
   "Counting source words" (white space is the JavaScript `\s` set, which unlike Dart's `\s` includes U+0085).
 - `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith` cover every field, so a host that transforms
