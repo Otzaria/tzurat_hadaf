@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/src/prepared_page.dart' show LayoutJob, PrepareJob;
@@ -160,8 +160,8 @@ void main() {
     addTearDown(vp.dispose);
     await tester.binding.setSurfaceSize(const Size(500, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    Widget app(DafScaleSnapshot s) => MaterialApp(
-      home: LayoutBuilder(
+    Widget app(DafScaleSnapshot s) => testApp(
+      LayoutBuilder(
         builder: (context, c) {
           vp.viewportSize = c.biggest;
           return InteractiveViewer(
@@ -251,8 +251,8 @@ void main() {
     addTearDown(vp.dispose);
     await tester.binding.setSurfaceSize(const Size(500, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    Widget app(DafViewport? v) => MaterialApp(
-      home: LayoutBuilder(
+    Widget app(DafViewport? v) => testApp(
+      LayoutBuilder(
         builder: (context, c) {
           vp.viewportSize = c.biggest;
           return InteractiveViewer(
@@ -359,7 +359,7 @@ void main() {
     await tester.runAsync(loadFonts);
     // a running animation keeps transient callbacks registered (idle-priority scheduler
     // tasks would wait forever here)
-    await tester.pumpWidget(const MaterialApp(home: Center(child: CircularProgressIndicator())));
+    await tester.pumpWidget(testApp(const Center(child: Spinner())));
     expect(tester.binding.transientCallbackCount, greaterThan(0));
     final stems = fixtureStems();
     var runs = 0;
@@ -447,13 +447,9 @@ void main() {
     await tester.runAsync(loadFonts);
     final handle = tester.ensureSemantics();
     final p = DafPreparedPage.prepare(fixture('ברכות__ב-ב'));
-    await tester.pumpWidget(MaterialApp(home: DafPageView(page: p)));
+    await tester.pumpWidget(testApp(DafPageView(page: p)));
     expect(find.bySemanticsLabel('daf'), findsNothing);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: DafPageView(page: p, semanticsLabel: 'daf', semanticsIncludeText: true),
-      ),
-    );
+    await tester.pumpWidget(testApp(DafPageView(page: p, semanticsLabel: 'daf', semanticsIncludeText: true)));
     final node = tester.getSemantics(find.byType(DafPageView));
     expect(node.label, 'daf');
     expect(node.value, p.semanticsText);

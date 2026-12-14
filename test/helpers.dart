@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:sqlite3/sqlite3.dart' as sq;
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 import 'package:zstandard_native/zstandard_native.dart';
@@ -262,3 +263,27 @@ Directory tempDir(String name) {
 }
 
 String prettyJson(Object o) => const JsonEncoder.withIndent(' ').convert(o);
+
+/// A test app without the Material library: the left-to-right [Directionality] a `MaterialApp` gives.
+Widget testApp(Widget home) => Directionality(textDirection: TextDirection.ltr, child: home);
+
+/// Keeps a ticker running (a stand-in for a progress indicator).
+class Spinner extends StatefulWidget {
+  const Spinner({super.key});
+
+  @override
+  State<Spinner> createState() => _SpinnerState();
+}
+
+class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(turns: _c, child: const SizedBox.square(dimension: 20));
+}

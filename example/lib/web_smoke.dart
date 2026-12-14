@@ -3,6 +3,8 @@
 // so pages come from the host (here: an empty page from JSON).
 import 'dart:convert';
 
+// The example is a Material app for Flutter >= 3.44, where material_ui is not yet the replacement.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 

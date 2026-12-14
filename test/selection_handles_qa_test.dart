@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
+
+import 'helpers.dart';
 
 void main() {
   testWidgets('selection start handle follows a nonzero RTL text boundary', (t) async {
@@ -31,8 +33,8 @@ void main() {
     addTearDown(page.dispose);
     addTearDown(selection.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Align(
+      testApp(
+        Align(
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: 500,

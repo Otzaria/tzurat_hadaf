@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
@@ -97,8 +97,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(600, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        home: InteractiveViewer(
+      testApp(
+        InteractiveViewer(
           maxScale: 8,
           child: Align(
             alignment: Alignment.topCenter,
