@@ -24,7 +24,7 @@ class DafVersionException extends DafFormatException {
   String toString() => 'DafVersionException: $message';
 }
 
-/// Where a run's words come from: index into [DafPage.sources] and the first word index.
+/// Where a run's words come from: index into [DafPage.sourceDetails] and the first word index.
 class DafRunSource {
   const DafRunSource(this.sourceIndex, this.firstWord);
   final int sourceIndex;
@@ -313,9 +313,11 @@ class DafPage {
     this.rashiEm = 1,
     this.track = 0,
     this.fonts = const {},
-    this.sources = const [],
-    this.sourceDetails = const [],
-  });
+    List<String> sources = const [],
+    List<DafTextSource> sourceDetails = const [],
+  }) : sourceDetails = sourceDetails.isNotEmpty || sources.isEmpty
+           ? sourceDetails
+           : List.unmodifiable([for (final ref in sources) DafTextSource(ref: ref)]);
 
   /// The role names a page's `fonts` may name: `square`, `rashi` and `title` (see `DafFontRole`).
   static const fontRoles = {'square', 'rashi', 'title'};
@@ -348,8 +350,10 @@ class DafPage {
   /// when it has it (`DafStyle.faces`); a page whose font the host lacks is drawn with the host's font.
   final Map<String, String> fonts;
 
-  /// Optional `srcs`: the Otzaria refs ([DafRunSource.sourceIndex] points here).
-  final List<String> sources;
+  /// The refs of [sourceDetails]. A page built with `sources` alone gets a [sourceDetails] entry per ref.
+  late final List<String> sources = List.unmodifiable([for (final s in sourceDetails) s.ref]);
+
+  /// Optional `srcs`: the Otzaria sources ([DafRunSource.sourceIndex] points here).
   final List<DafTextSource> sourceDetails;
 
   /// height / width.
@@ -369,7 +373,6 @@ class DafPage {
     double? rashiEm,
     double? track,
     Map<String, String>? fonts,
-    List<String>? sources,
     List<DafTextSource>? sourceDetails,
   }) => DafPage(
     tract: tract ?? this.tract,
@@ -383,7 +386,6 @@ class DafPage {
     rashiEm: rashiEm ?? this.rashiEm,
     track: track ?? this.track,
     fonts: fonts ?? this.fonts,
-    sources: sources ?? this.sources,
     sourceDetails: sourceDetails ?? this.sourceDetails,
   );
 
@@ -449,9 +451,6 @@ class DafPage {
       rashiEm: rashiEm,
       track: track,
       fonts: _fonts(j['fonts'], 'page'),
-      sources: srcs is List
-          ? [for (final s in srcs) (s is Map && s['ref'] is String) ? s['ref'] as String : '']
-          : const [],
       sourceDetails: srcs is List
           ? [
               for (final s in srcs)

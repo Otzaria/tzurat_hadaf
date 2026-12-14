@@ -24,6 +24,7 @@ enum DafDecorationStyle {
 /// [DafTextIndex.find], [DafTextIndex.rangesForSource] and [DafTextIndex.rangesBetween] make them.
 @immutable
 class DafDecoration {
+  /// Marks [range] in [color] with [style], under the text unless [aboveText].
   const DafDecoration({
     required this.range,
     required this.color,

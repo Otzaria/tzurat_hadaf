@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
@@ -133,15 +135,17 @@ void main() {
     selection.extendGlyph(0, 0, 2);
     expect(selection.moveFocus(DafTextGranularity.word, forward: true), isFalse);
     expect((selection.anchor, selection.extent), before);
-    // without Shift an arrow collapses it to its end (forward) or its start
+    // without Shift an arrow collapses it to the end (forward) or the start of the page's first stream
     expect(selection.moveFocus(DafTextGranularity.word, forward: true, extend: false), isTrue);
     expect(selection.selectedPage, isNull);
+    final main = selection.indexOf(0)!.streams.values.first;
     (int, int, int) at(DafTextPosition? p) => (p!.page, p.element, p.offset);
-    expect((at(selection.anchor), at(selection.extent)), (at(before.$2), at(before.$2)));
-    expect(selection.stream, isNotNull);
+    expect(selection.stream, main.first.stream);
+    final end = (0, main.last.element, main.last.text.length);
+    expect((at(selection.anchor), at(selection.extent)), (end, end));
     selection.selectPage(0);
     expect(selection.moveFocus(DafTextGranularity.character, forward: false, extend: false), isTrue);
-    expect((at(selection.anchor), at(selection.extent)), (at(before.$1), at(before.$1)));
+    expect((at(selection.anchor), at(selection.extent)), ((0, main.first.element, 0), (0, main.first.element, 0)));
     handle.dispose();
   });
 
@@ -175,6 +179,18 @@ void main() {
       ),
       {green},
     );
+    // the selection is painted at 28% of the color's own alpha
+    await colors(
+      DafSelectablePage(
+        page: page,
+        index: 0,
+        selection: selection,
+        onHandleDrag: (_, _) {},
+        color: const Color(0x8000FF00),
+      ),
+    );
+    final painter = tester.widgetList<CustomPaint>(find.byType(CustomPaint)).map((w) => w.painter).nonNulls.single;
+    expect(((painter as dynamic).color as Color).a, closeTo(0x80 / 255 * .28, 1e-6));
     expect(
       await colors(
         DefaultSelectionStyle(
@@ -239,5 +255,82 @@ void main() {
     addTearDown(page.dispose);
     // off every glyph, in the header's box: answered as before the text priority
     expect(page.hitTest(const Offset(507.5, 36.5))?.element, 178);
+  });
+
+  group('text priority', () {
+    DafElement line(double top, double width, List<DafRun> runs, {String stream = 'g'}) => DafElement(
+      classes: const ['line', 'g'],
+      right: 10,
+      top: top,
+      width: width,
+      height: 3,
+      fontSize: 2,
+      streamId: stream,
+      runs: runs,
+    );
+    DafPreparedPage prepare(List<DafElement> els) {
+      final page = DafPreparedPage.prepare(
+        DafPage(tract: 't', page: 'p', width: 1000, height: 1400, boldEm: 1, leadEm: 1, elements: els),
+      );
+      addTearDown(page.dispose);
+      return page;
+    }
+
+    test('a tall run does not raise the rest of its line over the element above', () {
+      final page = prepare([
+        line(10, 70, [const DafRun('אב', [])], stream: 'a'),
+        line(13, 70, [
+          const DafRun('א', ['cap']),
+          const DafRun('בגדהו זחטיכ למנסע', []),
+        ]),
+      ]);
+      final cap = page.boxesForRange(1, 0, 1).single, rest = page.boxesForRange(1, 10, 11).single;
+      final above = page.elementRect(0)!;
+      final p = Offset(rest.center.dx, (cap.top + rest.top) / 2);
+      // in the cap's height, above the rest of the line, inside the box of the line above
+      expect(cap.top < p.dy && p.dy < rest.top && above.contains(p) && !page.elementRect(1)!.contains(p), isTrue);
+      expect(page.hitTest(p)?.element, 0);
+      expect(page.hitTest(p)?.isOverText, isFalse);
+    });
+
+    test('a line whose text is wider than its box paints only where that text is', () {
+      final page = prepare([
+        line(30, 5, [const DafRun('אבגדה וזחטי כלמנס עפצקר', [])]),
+      ]);
+      final text = page.boxesForRange(0, 0, 23).reduce((a, b) => a.expandToInclude(b));
+      expect(text.left, lessThan(page.elementRect(0)!.left - 50));
+      void paint(Rect visible) {
+        final rec = ui.PictureRecorder();
+        page.paintPage(Canvas(rec), Offset.zero & page.size, visible: visible);
+        rec.endRecording().dispose();
+      }
+
+      // just left of the text, outside the box: nothing there to paint
+      paint(Rect.fromLTRB(text.left - 12, text.top, text.left - 2, text.bottom));
+      expect(page.lastPaintedCount, 0);
+      paint(Rect.fromLTRB(text.left, text.top + 2, text.left + 20, text.top + 4));
+      expect(page.lastPaintedCount, 1);
+    });
+
+    test('a raised mark wins over the text of the line it reaches into', () {
+      final page = prepare([
+        line(10, 70, [const DafRun('אבגדהו זחטיכל מנסעפצ קרשתאב גדהוזח', [])], stream: 'a'),
+        line(11.15, 70, [
+          const DafRun('א', ['mk']),
+          const DafRun('בגדהו זחטיכ', []),
+        ]),
+      ]);
+      final mark = page.boxesForRange(1, 0, 1).single;
+      final hits = [
+        for (final r in page.boxesForRange(0, 0, 34))
+          if (r.overlaps(mark)) r.intersect(mark),
+      ];
+      expect(hits, isNotEmpty, reason: 'the mark must reach into the text above');
+      final p = hits.first.center;
+      // nearer the line above, whose glyphs are under the point too
+      expect((page.elementRect(0)!.center.dy - p.dy).abs() < (page.elementRect(1)!.center.dy - p.dy).abs(), isTrue);
+      final hit = page.hitTest(p)!;
+      expect((hit.element, hit.isMark), (1, true));
+    });
   });
 }

@@ -174,8 +174,8 @@ line exactly like this:
    `br`, `p`, `div`, `li` and `h1`–`h6` (opening, closing or self-closing) are replaced by one space.
 3. Unescape the HTML character references (named, decimal and hexadecimal). `&nbsp;` becomes a space
    (U+00A0, a space in step 4).
-4. A word is a maximal run of UTF-16 code units that are not white space. White space is exactly what RegExp
-   `\s` matches (`isSpaceUnit` in the package): U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
+4. A word is a maximal run of UTF-16 code units that are not white space. White space is the JavaScript
+   RegExp `\s` set (`isSpaceUnit` and `wordRanges` in the package; Dart's `\s` lacks U+0085): U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
    U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
 
 Everything else belongs to words. The maqaf (U+05BE) is not white space, so `על־ידי` is one word. Nikud and

@@ -1,7 +1,9 @@
-/// Word arithmetic shared by the hit test and the text index (package-internal).
+/// The word rule of DAF-FORMAT "Counting source words": a word is a maximal run of UTF-16 code units that
+/// are not white space. [isSpaceUnit] and [wordRanges] are public, the reference implementation of that rule.
 library;
 
-/// White space as RegExp `\s` matches it.
+/// Whether the UTF-16 code unit [cu] is white space in the word rule. This is the JavaScript `\s` set,
+/// which includes U+0085; Dart's `RegExp(r'\s')` does not match U+0085.
 bool isSpaceUnit(int cu) =>
     cu == 0x20 ||
     (cu >= 0x09 && cu <= 0x0D) ||
@@ -30,7 +32,8 @@ int wordOrdinalAt(String text, int offset) {
   return n < 0 ? 0 : n;
 }
 
-/// The words of [text] as `(start, end)` UTF-16 ranges, in order.
+/// The words of [text] as `(start, end)` UTF-16 ranges, in order: the maximal runs of code units for which
+/// [isSpaceUnit] is false.
 List<(int, int)> wordRanges(String text) {
   final out = <(int, int)>[];
   var start = -1;

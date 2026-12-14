@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
+import 'helpers.dart';
+
 DafElement line(String text, String stream, int order, {List<DafRun>? runs}) => DafElement(
   classes: ['line', stream == 'g' ? 'g' : 'r'],
   streamId: stream,
@@ -179,5 +181,55 @@ void main() {
     expect(c.selectedSourcesNow(), isNull);
     expect(await c.selectedText(), 'רבנן בערבין בערבין');
     expect((await c.selectedSources()).map((s) => s.ref), ['א']);
+  });
+
+  test('a selection ending at a line\'s start leaves that line\'s source out; a caret at a line end has it', () async {
+    const a = DafTextSource(ref: 'א'), b = DafTextSource(ref: 'ב');
+    final two = page(
+      [
+        line('', 'g', 0, runs: [const DafRun('תנו רבנן', [], DafRunSource(0, 0))]),
+        line('', 'g', 1, runs: [const DafRun('מאימתי', [], DafRunSource(1, 0))]),
+      ],
+      sources: [a, b],
+    );
+    final c = DafSelectionController(length: 1, loader: (_) async => two)..register(0, two);
+    addTearDown(c.dispose);
+    List<String> refs(List<DafTextSource>? s) => [for (final x in s!) x.ref];
+
+    c.begin(0, 0, 0);
+    c.extend(0, 1, 0);
+    expect(refs(c.selectedSourcesNow()), ['א']);
+    expect(refs(await c.selectedSources()), ['א']);
+    c.begin(0, 0, 0);
+    expect(c.moveFocus(DafTextGranularity.lineBoundary, forward: true), isTrue);
+    expect(c.moveFocus(DafTextGranularity.character, forward: true), isTrue);
+    expect(refs(c.selectedSourcesNow()), ['א']);
+
+    // a caret at the end of a line stands on its last character, as sourcesForRange answers
+    c.begin(0, 0, 8);
+    expect(c.hasSelection, isFalse);
+    expect(refs(c.selectedSourcesNow()), ['א']);
+    expect(c.indexOf(0)!.sourcesForRange(const DafTextRange(0, 8, 8)).map((r) => r.source.ref), ['א']);
+  });
+
+  test('the async answers are for the selection at the call', () async {
+    final c = DafSelectionController(length: 2, loader: (i) async => i == 0 ? p0 : p1)..register(0, p0);
+    addTearDown(c.dispose);
+    c.begin(0, 0, 0);
+    c.extend(0, 0, 3);
+    final text = c.selectedText();
+    c.clear();
+    expect(await text, 'תנו');
+  });
+
+  test('an arrow without Shift collapses a page selection into the main text, not a margin note', () {
+    final data = fixture('ברכות__ב-א');
+    final c = DafSelectionController(length: 1, loader: (_) async => data)..register(0, data);
+    addTearDown(c.dispose);
+    c.selectPage(0);
+    expect(c.moveFocus(DafTextGranularity.character, forward: true, extend: false), isTrue);
+    expect(c.stream, 'g');
+    final g = c.indexOf(0)!.streams['g']!;
+    expect((c.extent!.element, c.extent!.offset), (g.last.element, g.last.text.length));
   });
 }

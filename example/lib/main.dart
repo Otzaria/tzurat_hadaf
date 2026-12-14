@@ -219,21 +219,15 @@ class _ExampleAppState extends State<ExampleApp> {
   void onTap(DafPreparedPage page, Offset local, Size size) {
     final h = page.hitTest(page.toPage(local, size));
     final text = h == null ? '' : page.page.elements[h.element].text;
-    var a = h?.offset ?? 0, b = a;
-    while (a > 0 && text[a - 1] != ' ') {
-      a--;
-    }
-    while (b < text.length && text[b] != ' ') {
-      b++;
-    }
+    final word = wordRanges(text).where((w) => w.$1 <= h!.offset && h.offset < w.$2).firstOrNull;
     setState(() {
       status = h == null ? 'nothing here' : h.toString();
       tappedPage = index;
-      tapped = h == null || !h.isOverText
+      tapped = h == null || !h.isOverText || word == null
           ? const []
           : [
               DafDecoration(
-                range: DafTextRange(h.element, a, b),
+                range: DafTextRange(h.element, word.$1, word.$2),
                 color: Colors.red,
                 style: DafDecorationStyle.underline,
               ),

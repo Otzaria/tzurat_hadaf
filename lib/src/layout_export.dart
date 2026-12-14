@@ -13,6 +13,7 @@ import 'style.dart';
 /// [DafPreparedPage.paintTransform]. Draw [frames], then [diagrams], then [lines], in [ink] on [paper].
 @immutable
 class DafLayoutExport {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafLayoutExport({
     required this.size,
     required this.paper,
@@ -47,6 +48,7 @@ class DafLayoutExport {
 /// boxes of [runs] are already in page coordinates.
 @immutable
 class DafExportLine {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafExportLine({
     required this.element,
     required this.bounds,
@@ -95,6 +97,7 @@ class DafExportLine {
 /// One run as drawn: its text, resolved font, spacing and laid-out boxes.
 @immutable
 class DafExportRun {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafExportRun({
     required this.run,
     required this.start,
@@ -180,6 +183,7 @@ class DafExportRun {
 /// A piece of a run as laid out by the paragraph that paints it.
 @immutable
 class DafExportBox {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafExportBox(this.text, this.start, this.end, this.rect, this.spacing);
 
   /// The text of the box: one grapheme cluster, or one word.
@@ -203,6 +207,7 @@ class DafExportBox {
 /// A monochrome diagram: [mask] scaled into [rect].
 @immutable
 class DafExportDiagram {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafExportDiagram({required this.element, required this.rect, required this.mask, required this.altText});
 
   /// Index of the element in [DafPage.elements].
@@ -236,6 +241,7 @@ class DafExportDiagram {
 /// 9-slice, tile by tile.
 @immutable
 class DafExportFrame {
+  /// Built by [DafPreparedPage.exportLayout].
   const DafExportFrame({required this.element, required this.rect, required this.borderWidth, required this.tiles});
 
   /// Index of the header element in [DafPage.elements].
@@ -261,6 +267,7 @@ class DafExportFrame {
 /// [destination]. The scale may differ between x and y, and applies to stroke widths too.
 @immutable
 class DafFrameTile {
+  /// The art's [source] region drawn into [destination].
   const DafFrameTile(this.destination, this.source);
 
   /// The tile's rectangle on the page, which also clips it.
@@ -273,6 +280,7 @@ class DafFrameTile {
 /// A shape of the frame art: stroked with [strokeWidth], or filled when it is null.
 @immutable
 sealed class DafFrameShape {
+  /// A shape stroked at [strokeWidth], or filled when it is null.
   const DafFrameShape(this.strokeWidth);
 
   /// The stroke width in art units, or null for a filled shape.
@@ -281,6 +289,7 @@ sealed class DafFrameShape {
 
 /// A rectangle, stroked.
 final class DafFrameRect extends DafFrameShape {
+  /// The rectangle [rect], stroked at [strokeWidth].
   const DafFrameRect(this.rect, double strokeWidth) : super(strokeWidth);
 
   /// The rectangle, in art units; the stroke is centered on its edges.
@@ -289,6 +298,7 @@ final class DafFrameRect extends DafFrameShape {
 
 /// A circle, stroked or filled.
 final class DafFrameCircle extends DafFrameShape {
+  /// The circle at [center] with [radius], stroked at [strokeWidth] or filled.
   const DafFrameCircle(this.center, this.radius, double? strokeWidth) : super(strokeWidth);
 
   /// The center, in art units.
@@ -301,6 +311,7 @@ final class DafFrameCircle extends DafFrameShape {
 /// Open subpaths of quadratic Bézier segments, stroked: each subpath is its start point followed by
 /// (control point, end point) pairs.
 final class DafFramePath extends DafFrameShape {
+  /// The path of [subpaths], stroked at [strokeWidth].
   const DafFramePath(this.subpaths, double strokeWidth) : super(strokeWidth);
 
   /// The subpaths, in art units: each its start point, then (control point, end point) pairs.

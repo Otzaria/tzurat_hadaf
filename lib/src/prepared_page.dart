@@ -70,17 +70,13 @@ class _Drawn {
     for (final m in marks) fromPara(Rect.fromLTWH(m.dx, m.dy, m.para.maxIntrinsicWidth, m.para.height)),
   ];
 
-  /// How directly [p] is on this element: 2 on a raised mark, 1 on a glyph of its laid-out text, else 0.
+  /// How directly [p] is on this element: 2 on a raised mark, 1 on the glyph boxes of one of its runs, else 0.
   int onText(Offset p) {
     if (!ink.contains(p)) return 0;
     for (final r in markRects) {
       if (r.contains(p)) return 2;
     }
-    if (!textRect.contains(p) || !textBoxes.any((r) => r.contains(p))) return 0;
-    // on a glyph's own box, not on the blank room a run's box leaves around it
-    final lp = toPara(p);
-    final box = para.getClosestGlyphInfoForOffset(lp)?.graphemeClusterLayoutBounds;
-    return box != null && box.contains(lp) ? 1 : 0;
+    return textRect.contains(p) && textBoxes.any((r) => r.contains(p)) ? 1 : 0;
   }
 
   double get anchorRight => item.anchorRight;
@@ -578,14 +574,8 @@ class DafPreparedPage {
     }
 
     if (d.segs.isEmpty) return null;
-    final g = d.para.getClosestGlyphInfoForOffset(lp);
-    final po = g?.graphemeClusterCodeUnitRange.start ?? 0;
-    final box = g?.graphemeClusterLayoutBounds;
-    final over =
-        box != null &&
-        (d.bounds.contains(p) || d.onText(p) > 0) &&
-        lp.dx >= box.left - _overTextSlop &&
-        lp.dx <= box.right + _overTextSlop;
+    final po = d.para.getClosestGlyphInfoForOffset(lp)?.graphemeClusterCodeUnitRange.start ?? 0;
+    final over = bestOn > 0;
     for (final s in d.segs) {
       if (po >= s.paraStart && po < s.paraStart + s.paraLen) {
         return hit(s, s.mark ? 0 : po - s.paraStart, over);
@@ -594,9 +584,6 @@ class DafPreparedPage {
     final last = d.segs.last;
     return hit(last, last.elLen > 0 ? last.elLen - 1 : 0, false);
   }
-
-  /// How far (paragraph px) outside a character's box a point still counts as over the text.
-  static const _overTextSlop = 0.5;
 
   /// Boxes (page coordinates) covering the characters [start, end) of element
   /// [element]'s text ([DafElement.text], UTF-16 offsets). Empty if the element is not

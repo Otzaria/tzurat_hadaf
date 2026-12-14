@@ -170,7 +170,8 @@ prepared.dispose();
   the text builds the new page with them, e.g. `page.copyWith(elements: [for (final e in page.elements)
   e.copyWith(runs: [for (final r in e.runs) r.copyWith(text: transform(r.text))])])`. They cannot clear a field
   to null.
-  Throw `DafVersionException` for `v != 1` and `DafFormatException` for malformed data.
+  Throw `DafVersionException` for a version other than 1 or 2 (2: a page with diagrams) and
+  `DafFormatException` for malformed data.
 - `DafElement` keeps every key of the format (`classes` in order, `right`, `left`, `top`, `width`,
   `height`, `fontSize`, `borderWidth`, `textAlign`, `justifyContent`, `dataW`, `dataF`, `ink`,
   `short`, `runs`); `text` is the concatenation of its runs.
@@ -310,7 +311,9 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
   the stream's text from the same source segment as the clicked run, else the line).
 - `selectAll(page, {stream})` selects a stream on a page; `selectPage(page)` every stream of it
   (`selectedPage`; its text gives one stream per line). A page selection has no single end: `extend`,
-  `extendGlyph` and `moveFocus` leave it as it is, and `DafSelectablePage` shows no handles for it.
+  `extendGlyph` and `moveFocus` with `extend` leave it as it is, and `DafSelectablePage` shows no handles for it;
+  `moveFocus` without `extend` (an arrow without Shift) collapses it to the end (forward) or the start of the
+  page's first stream.
 - Keys: `moveFocus(DafTextGranularity.character | word | line | lineBoundary | stream, forward:, extend:)`
   moves the extent in reading order (forward = toward the end of the text, which is to the left: map
   ArrowLeft to `forward: true`); without `extend` the selection collapses there. Lines are the stream's next

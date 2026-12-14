@@ -1,8 +1,12 @@
 ## 0.10.0
 
+- `isSpaceUnit` and `wordRanges` are public: the reference implementation of the word rule in DAF-FORMAT
+  "Counting source words" (white space is the JavaScript `\s` set, which unlike Dart's `\s` includes U+0085).
 - `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith` cover every field, so a host that transforms
   the text (hiding nikud, substituting a name) replaces only what it changes and keeps fields added later; and
   `toJson()` on the page, element, run, diagram and text source writes the JSON `DafPage.fromJson` reads back.
+  `DafPage.sources` is now the refs of `sourceDetails` (a page built with `sources` alone gets one entry per
+  ref), so the two cannot disagree.
   A test round-trips the fixtures and a page using every key through both.
 - Layout export for redrawing a page elsewhere, such as a vector PDF with the host's own shaper and fonts:
   `DafPreparedPage.exportLayout()` (`DafLayoutExport`) gives, per drawn element, its box, baseline, scaleX and
@@ -26,13 +30,15 @@
 - Selection: `selectWordAt`, `selectLineAt`, `selectParagraphAt` (the run's source segment), `selectAll` (a
   stream of a page), `selectPage` (every stream), `moveFocus` by `DafTextGranularity.character`, `word`,
   `line`, `lineBoundary` or `stream` in reading order, with or without extending, `start`/`end`,
-  `selectedPage` and `indexOf`. A page selection shows no handles and is not extended.
+  `selectedPage` and `indexOf`. A page selection shows no handles and is not extended; an arrow without
+  Shift collapses it to the end (forward) or the start of the page's first stream.
 - `DafSelectionController.selectedTextNow()` and `selectedSourcesNow()`: the selection's text and sources
   synchronously from the registered pages (null when one is not registered), a page selection included;
-  `selectedText()` and `selectedSources()` compute them the same way after loading.
+  `selectedText()` and `selectedSources()` compute them the same way after loading, for the selection at
+  the call. A selection that ends at the start of a line no longer counts that line's source.
 - `DafHit` tells the run's text and source (`runText`, `runSource`, `source`), the source word at the point
-  (`sourceWord`) and whether the point is on a character (`isOverText`). An element whose laid-out text is
-  under the point now wins over one whose box merely contains it, and text overflowing its box answers.
+  (`sourceWord`) and whether the point is on a glyph (`isOverText`). An element with a glyph under the point
+  now wins over one whose box merely contains it, and a glyph overflowing its element's box answers.
 - `DafSelectablePage.semanticsLabel`, `anchorHandleLabel` and `extentHandleLabel` (the Hebrew labels stay the
   defaults), and `color` for the handles and the selection. Without it the color is the ambient
   `DefaultSelectionStyle.cursorColor`, and the widget no longer imports the Material library. Under a

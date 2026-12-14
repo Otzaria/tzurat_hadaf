@@ -114,4 +114,122 @@ void main() {
     expect(changed.sourceDetails.first.lineIndex, 3);
     expect(changed.track, 0.04);
   });
+
+  test('every copyWith parameter replaces its field', () {
+    final page = DafPage.fromJson(everyKeyPage());
+    final o = DafPage.fromJson(diagramPage());
+    final e = page.elements.single, d = o.elements.single;
+    final r = e.runs.first;
+    final copy = page.copyWith(
+      tract: o.tract,
+      page: o.page,
+      width: o.width,
+      height: o.height,
+      boldEm: 2,
+      leadEm: 3,
+      stretch: 1.5,
+      rashiEm: 0.8,
+      track: 0.1,
+      fonts: const {'square': 'Z'},
+      sourceDetails: o.sourceDetails,
+      elements: [
+        e.copyWith(
+          classes: d.classes,
+          right: 9,
+          left: d.left,
+          top: d.top,
+          width: d.width,
+          height: d.height,
+          fontSize: 2.5,
+          borderWidth: 0.5,
+          textAlign: 'right',
+          justifyContent: 'center',
+          dataW: 30,
+          dataF: 0.5,
+          track: 0.07,
+          ink: 20,
+          short: 'y',
+          commentaryKind: 'to',
+          marginBlock: 5,
+          streamId: d.streamId,
+          streamOrder: 9,
+          fonts: const {'title': 'Q'},
+          diagram: d.diagram,
+          runs: [
+            r.copyWith(text: 'שמע', flags: const ['lead'], source: const DafRunSource(0, 4)),
+          ],
+        ),
+      ],
+    );
+    expect(
+      same(copy.toJson(), {
+        'v': 2,
+        'tract': 'T',
+        'page': 'P',
+        'w': 100,
+        'h': 100,
+        'boldEm': 2,
+        'leadEm': 3,
+        'stretch': 1.5,
+        'rashiEm': 0.8,
+        'track': 0.1,
+        'fonts': {'square': 'Z'},
+        'srcs': diagramPage()['srcs'],
+        'els': [
+          {
+            'c': ['diagram'],
+            'r': 9,
+            'l': 10,
+            't': 10,
+            'w': 30,
+            'h': 20,
+            'fs': 2.5,
+            'bw': 0.5,
+            'ta': 'right',
+            'jc': 'center',
+            'dw': 30,
+            'df': 0.5,
+            'track': 0.07,
+            'ink': 20,
+            'short': 'y',
+            'dk': 'to',
+            'db': 5,
+            'si': 'bg',
+            'so': 9,
+            'fonts': {'title': 'Q'},
+            'diagram': (diagramPage()['els'] as List).single['diagram'],
+            'runs': [
+              [
+                'שמע',
+                ['lead'],
+                [0, 4],
+              ],
+            ],
+          },
+        ],
+      }),
+      isTrue,
+    );
+    expect(copy.sources, ['באר הגולה שס״ה י']);
+  });
+
+  test('sources are the refs of sourceDetails; a page built with sources alone keeps them', () {
+    final page = DafPage(
+      tract: 't',
+      page: 'p',
+      width: 1,
+      height: 1,
+      boldEm: 1,
+      leadEm: 1,
+      elements: const [],
+      sources: const ['א', 'ב'],
+    );
+    expect(page.sourceDetails.map((s) => s.ref), ['א', 'ב']);
+    expect(page.toJson()['srcs'], [
+      {'ref': 'א'},
+      {'ref': 'ב'},
+    ]);
+    final copy = page.copyWith(sourceDetails: const [DafTextSource(ref: 'ג')]);
+    expect(copy.sources, ['ג']);
+  });
 }

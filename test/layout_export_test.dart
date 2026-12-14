@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tzurat_hadaf/src/frame_painter.dart';
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
 import 'diagram_test.dart' show diagramPage;
@@ -171,10 +170,33 @@ void main() {
     expect(() => path.subpaths.first.add(Offset.zero), throwsUnsupportedError);
     expect(DafExportFrame.artSize, 90);
 
-    // the art as shapes paints exactly what the 0.9 frame painter drew
+    // the exported shapes paint exactly what the 0.9 frame painter drew
     const color = Color(0xFF111111);
     final old = await pixels(tester, (c) => oldArt(c, color), 90, 90);
-    final now = await pixels(tester, (c) => const FramePainter(color).paintArt(c), 90, 90);
+    final now = await pixels(
+      tester,
+      (c) {
+        for (final shape in DafExportFrame.art) {
+          final w = shape.strokeWidth;
+          final paint = Paint()..color = color;
+          if (w != null) {
+            paint
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = w;
+          }
+          switch (shape) {
+            case DafFrameRect(:final rect):
+              c.drawRect(rect, paint);
+            case DafFrameCircle(:final center, :final radius):
+              c.drawCircle(center, radius, paint);
+            case DafFramePath():
+              c.drawPath(shape.toPath(), paint);
+          }
+        }
+      },
+      90,
+      90,
+    );
     expect(now, old);
     expect(old.any((b) => b != 0), isTrue);
   });

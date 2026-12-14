@@ -51,4 +51,5 @@ export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, Ren
 export 'src/prepared_page.dart'
     show DafHit, DafLayout, DafPreparedPage, kDafBytesPerExportBox, kDafBytesPerParagraph, kDafLayoutWidth;
 export 'src/style.dart' show DafFace, DafFontRole, DafFonts, DafStyle;
+export 'src/text_words.dart' show isSpaceUnit, wordRanges;
 export 'src/version.dart' show dafRendererSupports, kDafMaxPageFormatVersion, kDafRendererVersion;

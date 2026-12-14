@@ -87,9 +87,6 @@ class FramePainter {
 
   static final _artPaths = [for (final shape in kDafFrameArt) shape is DafFramePath ? shape.toPath() : null];
 
-  /// Draws the 90×90 frame art ([kDafFrameArt]) in [color].
-  void paintArt(Canvas c) => _art(c);
-
   void _art(Canvas c) {
     final stroke = Paint()
       ..style = PaintingStyle.stroke

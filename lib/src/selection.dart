@@ -41,6 +41,7 @@ class DafSourceSpan {
 /// coordinates of [DafTextPosition.offset], [DafHit.offset] and [DafPreparedPage.boxesForRange].
 @immutable
 class DafTextRange {
+  /// The characters `[start, end)` of [element]'s text.
   const DafTextRange(this.element, this.start, this.end);
 
   /// Index of the element in [DafPage.elements].
@@ -71,6 +72,7 @@ class DafTextRange {
 /// not covered).
 @immutable
 class DafTextMatch {
+  /// A match of [DafTextIndex.find] in [stream].
   const DafTextMatch(this.stream, this.ranges);
 
   /// The selection stream the match is in.
@@ -87,6 +89,7 @@ class DafTextMatch {
 /// [wordStart, wordEnd) of [source], counted as [DafRunSource.firstWord] counts them.
 @immutable
 class DafSourceRange {
+  /// The words `[wordStart, wordEnd)` of [source] (`srcs[sourceIndex]`).
   const DafSourceRange(this.source, this.sourceIndex, this.wordStart, this.wordEnd);
 
   /// The source the words come from.
@@ -345,28 +348,36 @@ class DafTextIndex {
   /// end of the element, on the last character, as [DafPreparedPage.hitTest] answers there.
   List<DafSourceRange> sourcesForRange(DafTextRange range) {
     final f = fragments[range.element];
-    if (f == null) return const [];
-    final out = <DafSourceRange>[];
-    final at = range.isEmpty ? caretChar(f.text, range.start) : range.start;
-    for (final span in f.sources) {
-      final caret = range.isEmpty && span.start <= at && at < span.end;
-      // white space at either end touches no word
-      final (a, b) = trimSpace(f.text, math.max(range.start, span.start), math.min(range.end, span.end));
-      if (a >= b && !caret) continue;
-      final text = f.text.substring(span.start, span.end);
-      final w0 = span.firstWord + wordOrdinalAt(text, (caret ? at : a) - span.start);
-      final w1 = caret ? w0 + 1 : span.firstWord + wordOrdinalAt(text, b - 1 - span.start) + 1;
-      final i = out.indexWhere((r) => r.sourceIndex == span.sourceIndex);
-      if (i < 0) {
-        out.add(DafSourceRange(span.source, span.sourceIndex, w0, w1));
-      } else {
-        final r = out[i];
-        out[i] = DafSourceRange(r.source, r.sourceIndex, math.min(r.wordStart, w0), math.max(r.wordEnd, w1));
-      }
-    }
-    return out;
+    return f == null ? const [] : _sourceRanges(f, range.start, range.end);
   }
 }
+
+/// [DafTextIndex.sourcesForRange] on the line [f].
+List<DafSourceRange> _sourceRanges(DafTextFragment f, int start, int end) {
+  final out = <DafSourceRange>[];
+  final at = start == end ? caretChar(f.text, start) : start;
+  for (final span in f.sources) {
+    final caret = start == end && span.start <= at && at < span.end;
+    // white space at either end touches no word
+    final (a, b) = trimSpace(f.text, math.max(start, span.start), math.min(end, span.end));
+    if (a >= b && !caret) continue;
+    final text = f.text.substring(span.start, span.end);
+    final w0 = span.firstWord + wordOrdinalAt(text, (caret ? at : a) - span.start);
+    final w1 = caret ? w0 + 1 : span.firstWord + wordOrdinalAt(text, b - 1 - span.start) + 1;
+    final i = out.indexWhere((r) => r.sourceIndex == span.sourceIndex);
+    if (i < 0) {
+      out.add(DafSourceRange(span.source, span.sourceIndex, w0, w1));
+    } else {
+      final r = out[i];
+      out[i] = DafSourceRange(r.source, r.sourceIndex, math.min(r.wordStart, w0), math.max(r.wordEnd, w1));
+    }
+  }
+  return out;
+}
+
+/// A selection as it stood when it was read: a page selection ([whole]) or [ends] in [stream]; [caret]
+/// when it selects no character.
+typedef _Sel = ({int? whole, (DafTextPosition, DafTextPosition)? ends, String? stream, bool caret});
 
 /// How far [DafSelectionController.moveFocus] moves, in logical (reading) order.
 enum DafTextGranularity {
@@ -403,8 +414,10 @@ class DafSelectionController extends ChangeNotifier {
       extent != null &&
       (anchor!.page != extent!.page || anchor!.element != extent!.element || anchor!.offset != extent!.offset);
 
-  /// The start and the end of the selection in reading order (null without one).
+  /// The start of the selection in reading order (null without one).
   DafTextPosition? get start => ordered?.$1;
+
+  /// The end of the selection in reading order (null without one).
   DafTextPosition? get end => ordered?.$2;
 
   /// The page selected with [selectPage], or null.
@@ -515,7 +528,7 @@ class DafSelectionController extends ChangeNotifier {
       }
       return out;
     }
-    for (final (f, lo, hi) in _selectedOn(page, index, ends)) {
+    for (final (f, lo, hi) in _selectedOn(page, index, ends, stream)) {
       if (hi > lo) out[f.element] = (lo, hi);
     }
     return out;
@@ -523,7 +536,12 @@ class DafSelectionController extends ChangeNotifier {
 
   /// The lines of [page] in the selection's stream between [ends], each with its selected `[lo, hi)` (empty
   /// at a caret or an end on a line's edge).
-  List<(DafTextFragment, int, int)> _selectedOn(int page, DafTextIndex index, (DafTextPosition, DafTextPosition) ends) {
+  List<(DafTextFragment, int, int)> _selectedOn(
+    int page,
+    DafTextIndex index,
+    (DafTextPosition, DafTextPosition) ends,
+    String? stream,
+  ) {
     final (a, b) = ends;
     if (page < a.page || page > b.page) return const [];
     return [
@@ -540,8 +558,8 @@ class DafSelectionController extends ChangeNotifier {
 
   /// The selected lines, grouped by stream (a page selection has every stream of its page; another one, one
   /// stream), each with its selected `[lo, hi)`; null when one of the pages is not in [indexOf].
-  List<List<(DafTextFragment, int, int)>>? _pieces(DafTextIndex? Function(int page) indexOf) {
-    final whole = _wholePage;
+  List<List<(DafTextFragment, int, int)>>? _pieces(_Sel s, DafTextIndex? Function(int page) indexOf) {
+    final whole = s.whole;
     if (whole != null) {
       final index = indexOf(whole);
       if (index == null) return null;
@@ -549,19 +567,19 @@ class DafSelectionController extends ChangeNotifier {
         for (final fs in index.streams.values) [for (final f in fs) (f, 0, f.text.length)],
       ];
     }
-    final ends = ordered;
-    if (ends == null || stream == null) return const [];
+    final ends = s.ends;
+    if (ends == null || s.stream == null) return const [];
     final out = <(DafTextFragment, int, int)>[];
     for (var p = ends.$1.page; p <= ends.$2.page; p++) {
       final index = indexOf(p);
       if (index == null) return null;
-      out.addAll(_selectedOn(p, index, ends));
+      out.addAll(_selectedOn(p, index, ends, s.stream));
     }
     return [out];
   }
 
-  String? _text(DafTextIndex? Function(int page) indexOf) {
-    final groups = _pieces(indexOf);
+  String? _text(_Sel s, DafTextIndex? Function(int page) indexOf) {
+    final groups = _pieces(s, indexOf);
     if (groups == null) return null;
     return [
       for (final g in groups)
@@ -572,51 +590,57 @@ class DafSelectionController extends ChangeNotifier {
     ].where((t) => t.isNotEmpty).join('\n');
   }
 
-  List<DafTextSource>? _sources(DafTextIndex? Function(int page) indexOf) {
-    final groups = _pieces(indexOf);
+  List<DafTextSource>? _sources(_Sel s, DafTextIndex? Function(int page) indexOf) {
+    final groups = _pieces(s, indexOf);
     if (groups == null) return null;
     final found = <String, DafTextSource>{};
     for (final g in groups) {
       for (final (f, lo, hi) in g) {
-        for (final span in f.sources) {
-          final intersects = hi == lo ? span.start <= lo && lo < span.end : span.start < hi && lo < span.end;
-          if (intersects && span.source.ref.isNotEmpty) found[span.source.ref] = span.source;
+        // an end on a line's edge selects nothing there; only a caret stands on a character
+        if (hi == lo && !s.caret) continue;
+        for (final r in _sourceRanges(f, lo, hi)) {
+          if (r.source.ref.isNotEmpty) found[r.source.ref] = r.source;
         }
       }
     }
     return found.values.toList();
   }
 
-  /// Runs [core] once every page of the selection is loaded.
-  Future<T> _loaded<T>(T? Function(DafTextIndex? Function(int page) indexOf) core) async {
+  _Sel get _sel => (whole: _wholePage, ends: ordered, stream: stream, caret: !hasSelection);
+
+  /// Runs [core] on the selection as it is now, once its pages are loaded.
+  Future<T> _loaded<T>(T? Function(_Sel s, DafTextIndex? Function(int page) indexOf) core) async {
+    final s = _sel;
+    final whole = s.whole, ends = s.ends;
     final loaded = <int, DafTextIndex>{};
-    while (true) {
-      final result = core((p) => loaded[p] ?? _indices[p]);
-      if (result != null) return result;
-      final whole = _wholePage;
-      final ends = ordered;
-      final pages = whole != null ? [whole] : [for (var p = ends!.$1.page; p <= ends.$2.page; p++) p];
-      for (final p in pages) {
-        loaded[p] ??= await _index(p);
-      }
+    for (final p
+        in whole != null
+            ? [whole]
+            : [
+                if (ends != null)
+                  for (var p = ends.$1.page; p <= ends.$2.page; p++) p,
+              ]) {
+      loaded[p] = await _index(p);
     }
+    return core(s, (p) => loaded[p])!;
   }
 
   /// The selected text: its lines joined by spaces, a page selection's streams on lines of their own.
-  /// Loads the pages it needs.
+  /// Loads the pages it needs; the answer is for the selection at the call.
   Future<String> selectedText() => _loaded(_text);
 
   /// [selectedText] from the registered pages only, without loading: null when a page of the selection is
   /// not registered.
-  String? selectedTextNow() => _text(indexOf);
+  String? selectedTextNow() => _text(_sel, indexOf);
 
   /// Exact source segments touched by the selection (or the clicked caret).
-  /// Loading errors are propagated; callers must not silently use partial scope.
+  /// Loading errors are propagated; callers must not silently use partial scope. The answer is for the
+  /// selection at the call.
   Future<List<DafTextSource>> selectedSources() => _loaded(_sources);
 
   /// [selectedSources] from the registered pages only, without loading: null when a page of the selection is
   /// not registered.
-  List<DafTextSource>? selectedSourcesNow() => _sources(indexOf);
+  List<DafTextSource>? selectedSourcesNow() => _sources(_sel, indexOf);
 
   void clear() {
     anchor = extent = null;
@@ -673,7 +697,8 @@ class DafSelectionController extends ChangeNotifier {
   /// [selectedText] gives each stream on its own line (in the order the page data first shows them) and
   /// [selectedSources] every source. [stream] is null: it has no single end, so [extend], [extendGlyph]
   /// and [moveFocus] with `extend` leave it as it is and [DafSelectablePage] shows no handles for it;
-  /// [moveFocus] without `extend` collapses it, and [begin] starts a new selection.
+  /// [moveFocus] without `extend` collapses it into the page's first stream, and [begin] starts a new
+  /// selection.
   void selectPage(int page) {
     final index = _indices[page];
     if (index == null || index.fragments.isEmpty) return;
@@ -697,13 +722,17 @@ class DafSelectionController extends ChangeNotifier {
   /// left in right-to-left text, so ArrowLeft is forward). With [extend] (Shift) the anchor stays; without
   /// it the selection collapses to the new position. A move crosses to the neighbouring page only when it
   /// is registered and has the same stream. A page selection ([selectPage]) is not extended; without
-  /// [extend] it collapses to its end ([forward]) or its start. Returns whether the selection changed.
+  /// [extend] it collapses to the end ([forward]) or the start of the page's first stream, its main
+  /// text. Returns whether the selection changed.
   bool moveFocus(DafTextGranularity granularity, {required bool forward, bool extend = true}) {
     final whole = _wholePage;
     if (whole != null) {
       if (extend) return false;
-      final to = forward ? extent! : anchor!;
-      _select(whole, _indices[whole]!.fragments[to.element]!.stream, (to.element, to.offset), (to.element, to.offset));
+      // the page's first stream (its main text, as selectAll picks)
+      final list = _indices[whole]!.streams.values.first;
+      final f = forward ? list.last : list.first;
+      final o = forward ? f.text.length : 0;
+      _select(whole, f.stream, (f.element, o), (f.element, o));
       return true;
     }
     final from = extent;
