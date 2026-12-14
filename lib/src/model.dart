@@ -37,6 +37,9 @@ class DafTextSource {
   final String ref;
   final String? title;
   final int? lineIndex;
+
+  /// The `srcs` entry [DafPage.fromJson] reads.
+  Map<String, dynamic> toJson() => {'ref': ref, 'title': ?title, 'lineIndex': ?lineIndex};
 }
 
 /// One inline run: text plus the stack of inline tags around it, outer to inner.
@@ -48,6 +51,17 @@ class DafRun {
   final String text;
   final List<String> flags;
   final DafRunSource? source;
+
+  /// A copy with the given fields replaced (a field cannot be cleared to null this way).
+  DafRun copyWith({String? text, List<String>? flags, DafRunSource? source}) =>
+      DafRun(text ?? this.text, flags ?? this.flags, source ?? this.source);
+
+  /// The run as [DafPage.fromJson] reads it: `[text, flags]` or `[text, flags, [srcIndex, firstWord]]`.
+  List<Object> toJson() => [
+    text,
+    flags,
+    if (source case final s?) [s.sourceIndex, s.firstWord],
+  ];
 }
 
 /// A bounded row-major 1-bit ink mask, most-significant bit first, each row byte-aligned.
@@ -59,6 +73,9 @@ class DafDiagram {
 
   /// Public scan reference identifying the original figure.
   final String source;
+
+  /// The `diagram` object [DafPage.fromJson] reads.
+  Map<String, dynamic> toJson() => {'w': width, 'h': height, 'bits': base64Encode(bits), 'source': source};
 
   static final _blankText = RegExp(
     r'^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*$',
@@ -204,6 +221,82 @@ class DafElement {
   /// The element's text: all runs concatenated. Character offsets in the hit-test API
   /// are UTF-16 offsets into this string.
   String get text => runs.map((r) => r.text).join();
+
+  /// A copy with the given fields replaced, for hosts that transform the text (e.g. replace [runs]) and
+  /// keep everything else, including fields added later. A field cannot be cleared to null this way.
+  DafElement copyWith({
+    List<String>? classes,
+    double? right,
+    double? left,
+    double? top,
+    double? width,
+    double? height,
+    double? fontSize,
+    double? borderWidth,
+    String? textAlign,
+    String? justifyContent,
+    double? dataW,
+    double? dataF,
+    double? track,
+    double? ink,
+    String? short,
+    String? commentaryKind,
+    int? marginBlock,
+    String? streamId,
+    int? streamOrder,
+    Map<String, String>? fonts,
+    DafDiagram? diagram,
+    List<DafRun>? runs,
+  }) => DafElement(
+    classes: classes ?? this.classes,
+    right: right ?? this.right,
+    left: left ?? this.left,
+    top: top ?? this.top,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    fontSize: fontSize ?? this.fontSize,
+    borderWidth: borderWidth ?? this.borderWidth,
+    textAlign: textAlign ?? this.textAlign,
+    justifyContent: justifyContent ?? this.justifyContent,
+    dataW: dataW ?? this.dataW,
+    dataF: dataF ?? this.dataF,
+    track: track ?? this.track,
+    ink: ink ?? this.ink,
+    short: short ?? this.short,
+    commentaryKind: commentaryKind ?? this.commentaryKind,
+    marginBlock: marginBlock ?? this.marginBlock,
+    streamId: streamId ?? this.streamId,
+    streamOrder: streamOrder ?? this.streamOrder,
+    fonts: fonts ?? this.fonts,
+    diagram: diagram ?? this.diagram,
+    runs: runs ?? this.runs,
+  );
+
+  /// The element object [DafPage.fromJson] reads (keys of the fields that are set).
+  Map<String, dynamic> toJson() => {
+    'c': classes,
+    'r': ?right,
+    'l': ?left,
+    't': ?top,
+    'w': ?width,
+    'h': ?height,
+    'fs': ?fontSize,
+    'bw': ?borderWidth,
+    'ta': ?textAlign,
+    'jc': ?justifyContent,
+    'dw': ?dataW,
+    'df': ?dataF,
+    'track': ?track,
+    'ink': ?ink,
+    'short': ?short,
+    'dk': ?commentaryKind,
+    'db': ?marginBlock,
+    'si': ?streamId,
+    'so': ?streamOrder,
+    if (fonts.isNotEmpty) 'fonts': fonts,
+    'diagram': ?diagram?.toJson(),
+    'runs': [for (final r in runs) r.toJson()],
+  };
 }
 
 /// One page in format v1.
@@ -261,6 +354,56 @@ class DafPage {
 
   /// height / width.
   double get aspect => height / width;
+
+  /// A copy with the given fields replaced, for hosts that transform the text (e.g. replace [elements]) and
+  /// keep everything else, including fields added later.
+  DafPage copyWith({
+    String? tract,
+    String? page,
+    double? width,
+    double? height,
+    double? boldEm,
+    double? leadEm,
+    List<DafElement>? elements,
+    double? stretch,
+    double? rashiEm,
+    double? track,
+    Map<String, String>? fonts,
+    List<String>? sources,
+    List<DafTextSource>? sourceDetails,
+  }) => DafPage(
+    tract: tract ?? this.tract,
+    page: page ?? this.page,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    boldEm: boldEm ?? this.boldEm,
+    leadEm: leadEm ?? this.leadEm,
+    elements: elements ?? this.elements,
+    stretch: stretch ?? this.stretch,
+    rashiEm: rashiEm ?? this.rashiEm,
+    track: track ?? this.track,
+    fonts: fonts ?? this.fonts,
+    sources: sources ?? this.sources,
+    sourceDetails: sourceDetails ?? this.sourceDetails,
+  );
+
+  /// The page JSON [DafPage.fromJson] reads back: version 2 when an element has a diagram, else 1; the
+  /// optional keys only when they differ from their defaults. `srcs` comes from [sourceDetails].
+  Map<String, dynamic> toJson() => {
+    'v': elements.any((e) => e.diagram != null) ? kDafDiagramFormatVersion : kDafFormatVersion,
+    'tract': tract,
+    'page': page,
+    'w': width,
+    'h': height,
+    'boldEm': boldEm,
+    'leadEm': leadEm,
+    if (stretch != 1) 'stretch': stretch,
+    if (rashiEm != 1) 'rashiEm': rashiEm,
+    if (track != 0) 'track': track,
+    if (fonts.isNotEmpty) 'fonts': fonts,
+    if (sourceDetails.isNotEmpty) 'srcs': [for (final s in sourceDetails) s.toJson()],
+    'els': [for (final e in elements) e.toJson()],
+  };
 
   /// Parses a page JSON object. Strict on `v`; unknown keys are ignored.
   factory DafPage.fromJson(Map<String, dynamic> j) {

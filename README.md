@@ -165,6 +165,11 @@ prepared.dispose();
 
 **Model** (`DafPage`, `DafElement`, `DafRun`, `DafRunSource`)
 - `DafPage.fromJson(map)` / `DafPage.fromJsonBytes(bytes)`: pure parsers, usable in any isolate.
+- `DafPage.toJson()` writes that JSON back. `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith`
+  replace the fields given and keep all others (including ones added in later versions); a host that changes
+  the text builds the new page with them, e.g. `page.copyWith(elements: [for (final e in page.elements)
+  e.copyWith(runs: [for (final r in e.runs) r.copyWith(text: transform(r.text))])])`. They cannot clear a field
+  to null.
   Throw `DafVersionException` for `v != 1` and `DafFormatException` for malformed data.
 - `DafElement` keeps every key of the format (`classes` in order, `right`, `left`, `top`, `width`,
   `height`, `fontSize`, `borderWidth`, `textAlign`, `justifyContent`, `dataW`, `dataF`, `ink`,

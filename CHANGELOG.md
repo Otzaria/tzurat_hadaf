@@ -1,5 +1,9 @@
 ## 0.10.0
 
+- `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith` cover every field, so a host that transforms
+  the text (hiding nikud, substituting a name) replaces only what it changes and keeps fields added later; and
+  `toJson()` on the page, element, run, diagram and text source writes the JSON `DafPage.fromJson` reads back.
+  A test round-trips the fixtures and a page using every key through both.
 - Layout export for redrawing a page elsewhere, such as a vector PDF with the host's own shaper and fonts:
   `DafPreparedPage.exportLayout()` (`DafLayoutExport`) gives, per drawn element, its box, baseline, scaleX and
   paragraph origin, and per run the text drawn, role, resolved font family and fallbacks, weight, font size,
