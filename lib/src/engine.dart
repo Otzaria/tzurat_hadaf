@@ -48,9 +48,39 @@ class DafSqueezedLine {
   String toString() => 'DafSqueezedLine(element: $element, scaleX: $scaleX, squeeze: $squeeze)';
 }
 
-/// A piece of inline content (one run) with its resolved style.
+/// A `natural` line or heading wider than its place (see `DafLayout.overflowLines`).
+class DafOverflowLine {
+  const DafOverflowLine(this.element, this.width, this.target);
+
+  /// Index of the element in [DafPage.elements].
+  final int element;
+
+  /// The width the text is drawn at (the widest row of a heading with rows), in px of the layout width.
+  final double width;
+
+  /// The width of its place, in the same units: the target width of a line, the inner width of a heading.
+  final double target;
+
+  @override
+  String toString() => 'DafOverflowLine(element: $element, width: $width, target: $target)';
+}
+
+/// A piece of inline content (one run, or its part in one row of a heading) with its resolved style.
 class Piece {
-  Piece(this.text, this.role, this.weight, this.emSize, this.fonts, {this.mark = false});
+  Piece(
+    this.text,
+    this.role,
+    this.weight,
+    this.emSize,
+    this.fonts, {
+    this.mark = false,
+    this.hang = false,
+    this.lift = 0,
+    this.joined = false,
+    this.run = 0,
+    this.start = 0,
+    this.endsRow = false,
+  });
   final String text;
   final DafFontRole role;
   final FontWeight weight;
@@ -62,14 +92,49 @@ class Piece {
   /// Superscript reference letter (`sup.mk`), laid out as a placeholder.
   final bool mark;
 
+  /// A mark that takes no width: it is drawn over what follows it.
+  final bool hang;
+
+  /// How much higher than a usual mark this one is, in px: a hanging mark centered in its box on its own.
+  final double lift;
+
+  /// A mark without [gapLeft]: it and the mark after it are one sign, of which one or both have a target.
+  final bool joined;
+
+  /// Index of the run in [DafElement.runs], and the piece's UTF-16 offset in [DafElement.text].
+  final int run, start;
+
+  /// The last character is the space a heading breaks at, held by a word joiner: no width.
+  final bool endsRow;
+
+  /// The part [from, to) of this piece; with [endsRow], its last character is the space of a row break.
+  Piece part(int from, int to, {bool endsRow = false}) => Piece(
+    endsRow ? '${text.substring(from, to - 1)}\u2060' : text.substring(from, to),
+    role,
+    weight,
+    emSize,
+    fonts,
+    mark: mark,
+    hang: hang,
+    lift: lift,
+    joined: joined,
+    run: run,
+    start: start + from,
+    endsRow: endsRow,
+  );
+
   String get family => fonts.family(role);
   double get fontSize => emSize * fonts.sizeAdjust(role);
 
-  /// vertical-align: .85em (own em).
-  double get raise => 0.85 * emSize;
+  /// The height of a mark's baseline above the line's: .85em (own em), and [lift].
+  double get raise => 0.85 * emSize + lift;
 
   /// margin-left: .08em.
-  double get gapLeft => 0.08 * emSize;
+  double get gapLeft => joined ? 0 : 0.08 * emSize;
+
+  /// Whether the space at [i] of [text] takes the line's word spacing: every space, or only the [gaps]
+  /// (offsets in the element's text).
+  bool isGap(int i, Set<int>? gaps) => text.codeUnitAt(i) == 0x20 && (gaps == null || gaps.contains(start + i));
 
   /// [spaceExtra] is the justification added to every space. Flutter's wordSpacing drops
   /// spaces next to a font change, so the extra goes on runs that hold only spaces, as
@@ -80,6 +145,7 @@ class Piece {
     fontSize: fontSize,
     fontWeight: weight,
     letterSpacing: spaceExtra == 0 ? null : spaceExtra,
+    fontFeatures: fonts.features(role).isEmpty ? null : fonts.features(role),
     color: color,
   );
 
@@ -157,6 +223,17 @@ double trackEm(List<Piece> ps) {
 
 enum Place { right, center, left }
 
+/// One row of an [Item]: its paragraph's content. A heading may have several, any other element has one.
+class ItemRow {
+  const ItemRow(this.pieces, this.contentW, this.baseline, {this.wordSpacing = 0, this.gaps});
+  final List<Piece> pieces;
+  final double contentW, baseline;
+  final double wordSpacing; // extra px per space
+
+  /// The only spaces that take [wordSpacing] (offsets in the element's text), or null for all of them.
+  final Set<int>? gaps;
+}
+
 class Item {
   Item({
     required this.index,
@@ -168,26 +245,33 @@ class Item {
     required this.boxW,
     required this.contentW,
     required this.align,
-    required this.wordSpacing,
+    this.wordSpacing = 0,
     required this.scaleX,
     required this.baseline,
     required this.top,
     required this.height,
     this.track = 0,
+    Set<int>? gaps,
+    this.inset = 0,
     this.frame,
-  });
+    List<ItemRow>? rows,
+  }) : rows = rows ?? [ItemRow(pieces, contentW, baseline, wordSpacing: wordSpacing, gaps: gaps)];
 
   /// Index of the element in [DafPage.elements].
   final int index;
   final DafElement el;
-  final List<Piece> pieces;
+  final List<Piece> pieces; // one per run
+
+  /// The rows drawn, top to bottom; [contentW] is the widest and [baseline] the first.
+  final List<ItemRow> rows;
   final DafFontRole baseRole;
   final double baseSize; // CSS px
   final double anchorRight; // x of the box's right edge (scale origin)
   final double boxW; // box width before scaleX
   final double contentW; // laid out content width incl. word spacing
   final Place align;
-  final double wordSpacing; // extra px per space
+  final double wordSpacing; // extra px per space of a line; a heading's is in its [rows]
+  final double inset; // the border at each side of the box that right and left aligned content stays out of
 
   /// Letter spacing in em of each piece's size, at each letter [trackSegments] marks.
   final double track;
@@ -197,30 +281,35 @@ class Item {
   final Rect? frame; // header: the border-image frame rect
 
   /// x of the content's right edge, before scaling, relative to anchorRight (<= 0).
-  double get contentRightOffset => switch (align) {
-    Place.right => 0,
+  double get contentRightOffset => rightOffset(contentW);
+
+  /// [contentRightOffset] for a row [contentW] wide.
+  double rightOffset(double contentW) => switch (align) {
+    Place.right => 0 - inset, // 0, not -0.0, without an inset
     Place.center => -(boxW - contentW) / 2,
-    Place.left => -(boxW - contentW),
+    Place.left => -(boxW - inset - contentW),
   };
 }
 
 class PageLayout {
-  PageLayout(this.page, this.width, this.items, this.stats, [this.squeezed = const []]);
+  PageLayout(this.page, this.width, this.items, this.stats, [this.squeezed = const [], this.overflow = const []]);
   final DafPage page;
   final double width;
   final List<Item> items;
   final Map<String, num> stats;
   final List<DafSqueezedLine> squeezed;
+  final List<DafOverflowLine> overflow;
   double get height => width * page.aspect;
 }
 
 /// Builds a single-line ui.Paragraph for [pieces]. Marks become placeholders. [track] is the letter
-/// spacing in em ([Item.track]).
+/// spacing in em ([Item.track]); with [gaps] only those spaces take [wordSpacing] ([ItemRow.gaps]).
 ui.Paragraph buildLineParagraph(
   List<Piece> pieces,
   double wordSpacing, {
   required double width,
   double track = 0,
+  Set<int>? gaps,
   Color color = const Color(0xFF111111),
 }) {
   final b = ui.ParagraphBuilder(
@@ -230,7 +319,7 @@ ui.Paragraph buildLineParagraph(
   for (var i = 0; i < pieces.length; i++) {
     final p = pieces[i];
     if (p.mark) {
-      final w = measurePiece(p) + p.gapLeft;
+      final w = p.hang ? 0.0 : measurePiece(p) + p.gapLeft;
       b.addPlaceholder(
         w,
         p.fontSize,
@@ -244,6 +333,8 @@ ui.Paragraph buildLineParagraph(
       b.pushStyle(p.style(color: color).getTextStyle());
       b.addText(p.text);
       b.pop();
+    } else if (gaps != null) {
+      _addSpans(b, p, [for (var k = 0; k < p.text.length; k++) (p.text[k], p.isGap(k, gaps) ? wordSpacing : 0)], color);
     } else {
       for (final (t, sp) in p.spaceRuns()) {
         b.pushStyle(p.style(spaceExtra: sp ? wordSpacing : 0, color: color).getTextStyle());
@@ -265,7 +356,10 @@ void _addTracked(
   double wordSpacing,
   double letter,
   Color color,
-) {
+) => _addSpans(b, p, [for (final (t, tracked) in segs) (t, tracked ? letter : (t == ' ' ? wordSpacing : 0.0))], color);
+
+/// Adds the [spans] of [p], each with the px after its characters.
+void _addSpans(ui.ParagraphBuilder b, Piece p, List<(String, double)> spans, Color color) {
   final text = StringBuffer();
   var extra = 0.0;
   void flush() {
@@ -276,8 +370,7 @@ void _addTracked(
     text.clear();
   }
 
-  for (final (t, tracked) in segs) {
-    final e = tracked ? letter : (t == ' ' ? wordSpacing : 0.0);
+  for (final (t, e) in spans) {
     if (e != extra) {
       flush();
       extra = e;
@@ -289,9 +382,13 @@ void _addTracked(
 
 final _markWidths = <String, double>{};
 
+String _featureKey(DafFonts fonts, DafFontRole role) =>
+    [for (final f in fonts.features(role)) '${f.feature}=${f.value}'].join(',');
+
 /// Advance width of a single piece (used for marks).
 double measurePiece(Piece p) {
-  final key = '${p.text}|${p.family}|${p.fonts.fallback.join(',')}|${p.weight.value}|${p.fontSize}';
+  final key =
+      '${p.text}|${p.family}|${p.fonts.fallback.join(',')}|${p.weight.value}|${p.fontSize}|${_featureKey(p.fonts, p.role)}';
   return _markWidths.putIfAbsent(key, () {
     final b = ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: TextDirection.rtl))
       ..pushStyle(p.style().getTextStyle())
@@ -372,13 +469,17 @@ class Engine {
     final k = el.kind;
     final special = el.has('special');
     final sq = el.has('sq');
+    final hangs = el.isHeader || el.has('dropword');
+    // in these the word and each hanging mark are centered separately, by their own line boxes
+    final apart = el.isHeader || el.justifyContent == 'flex-start';
     final out = <Piece>[];
-    for (final r in el.runs) {
+    var start = 0;
+    for (final (i, r) in el.runs.indexed) {
       var role = role0;
       var w = w0;
       var size = cssFs;
       var mark = false;
-      var gloss = false, ownSize = false;
+      var gloss = false, ownSize = false, named = false;
       for (final f in r.flags) {
         switch (f) {
           case 'b':
@@ -411,7 +512,7 @@ class Engine {
           case 'small':
             ownSize = true;
             size *= k == 'g' ? 0.62 : 0.76;
-            if (k == 'mg' && sq) role = DafFontRole.rashi;
+            if (k == 'mg' && sq && !named) role = DafFontRole.rashi;
           case 'mk':
             ownSize = true;
             size *= 0.5;
@@ -425,15 +526,64 @@ class Engine {
           case 'rashi':
             role = DafFontRole.rashi;
             gloss = k == 'g';
+          case 'square' || 'title':
+            role = f == 'square' ? DafFontRole.square : DafFontRole.title;
+            w = FontWeight.w400;
+            gloss = false;
+            named = true;
         }
       }
       // Marks and small text inside the gloss keep their own size, as in the print.
       if (gloss && !ownSize) size *= rashiScale;
+      final hang = mark && hangs && r.flags.contains('hang');
+      final next = i + 1 < el.runs.length ? el.runs[i + 1] : null;
       out.add(
-        Piece(mark ? r.text : r.text.replaceAll(_spaceBeforeJoiners, '\u2060'), role, w, size, fonts, mark: mark),
+        Piece(
+          mark ? r.text : r.text.replaceAll(_spaceBeforeJoiners, '\u2060'),
+          role,
+          w,
+          size,
+          fonts,
+          mark: mark,
+          hang: hang,
+          lift: hang && apart ? (fonts.baseline(role0) - 0.5) * cssFs - (fonts.baseline(role) - 0.5) * size : 0,
+          joined: mark && next != null && next.flags.contains('mk') && (r.target != null || next.target != null),
+          run: i,
+          start: start,
+        ),
       );
+      start += r.text.length;
     }
     return out;
+  }
+
+  /// The [offsets] that are a space of the text of [ps]. Others, left over when a host replaced the text, do
+  /// not count.
+  static Set<int> _spacesAt(List<Piece> ps, List<int> offsets) => {
+    for (final p in ps)
+      if (!p.mark)
+        for (final at in offsets)
+          if (at >= p.start && at < p.start + p.text.length && p.text.codeUnitAt(at - p.start) == 0x20) at,
+  };
+
+  /// The pieces of each row of a heading that breaks at [breaks]; each such space ends its row.
+  static List<List<Piece>> _splitRows(List<Piece> ps, Set<int> breaks) {
+    final rows = [<Piece>[]];
+    for (final p in ps) {
+      var from = 0;
+      for (var i = 0; i < p.text.length; i++) {
+        if (p.mark || !breaks.contains(p.start + i)) continue;
+        rows.last.add(p.part(from, i + 1, endsRow: true));
+        rows.add([]);
+        from = i + 1;
+      }
+      if (from == 0) {
+        rows.last.add(p);
+      } else if (from < p.text.length) {
+        rows.last.add(p.part(from, p.text.length));
+      }
+    }
+    return rows;
   }
 
   /// A space before a word of word joiners only (text a host hid in place) is drawn as a joiner: no width and
@@ -443,7 +593,7 @@ class Engine {
   double spaceEm(DafFontRole role, [DafFonts? elementFonts]) {
     final fonts = elementFonts ?? this.fonts;
     final fam = fonts.family(role);
-    return _spaceEm.putIfAbsent('$fam|${fonts.sizeAdjust(role)}', () {
+    return _spaceEm.putIfAbsent('$fam|${fonts.sizeAdjust(role)}|${_featureKey(fonts, role)}', () {
       double m(String s) {
         final p = Piece(s, role, FontWeight.w400, 100, fonts);
         final b = ui.ParagraphBuilder(ui.ParagraphStyle(textDirection: TextDirection.rtl))
@@ -477,6 +627,13 @@ class Engine {
     return n;
   }
 
+  /// The px that fill [ps], [nat] wide, up to [target]: added to each space, or to each of [gaps]. 0 without
+  /// room to fill or a space that takes it.
+  static double _fill(List<Piece> ps, double nat, double target, Set<int>? gaps) {
+    final spaces = gaps?.length ?? countSpaces(ps);
+    return target > nat && spaces > 0 ? (target - nat) / spaces : 0;
+  }
+
   void _checkFloor(int index, double scaleX, double usual) {
     if (scaleX / usual < kDafSqueezeFloor) _squeezed.add(DafSqueezedLine(index, scaleX, scaleX / usual));
   }
@@ -490,6 +647,7 @@ class Engine {
   Map<String, double>? _med;
   final _items = <Item>[];
   final _squeezed = <DafSqueezedLine>[];
+  final _overflowing = <DafOverflowLine>[];
   var _next = 0, _overflow = 0, _loose = 0, _narrowed = 0, _stretched = 0, _tracked = 0, _us = 0;
   PageLayout? _result;
 
@@ -507,7 +665,7 @@ class Engine {
       for (final k in const ['g', 'r', 't', 'mg']) {
         final v = [
           for (final e in page.elements)
-            if (e.isLine && e.kind == k && e.dataF != null) e.dataF!,
+            if (e.isLine && !e.natural && e.kind == k && e.dataF != null) e.dataF!,
         ]..sort();
         med[k] = v.isEmpty ? 1.0 : v[v.length >> 1].clamp(0.85, 1.1);
       }
@@ -527,7 +685,7 @@ class Engine {
     stats['tracked'] = _tracked;
     stats['belowFloor'] = _squeezed.length;
     stats['decideUs'] = _us;
-    _result = PageLayout(page, width, _items, stats, List.unmodifiable(_squeezed));
+    _result = PageLayout(page, width, _items, stats, List.unmodifiable(_squeezed), List.unmodifiable(_overflowing));
     return true;
   }
 
@@ -535,7 +693,7 @@ class Engine {
     final med = _med!;
     final items = _items;
     final el = page.elements[index];
-    if (el.runs.isEmpty) return;
+    if (el.runs.isEmpty || el.isRule) return;
     final cssFs = (el.fontSize ?? 0) / 100 * pw;
     final (role, _) = baseFont(el);
     final fonts = fontsOf(el);
@@ -558,6 +716,7 @@ class Engine {
         double ws = 0,
         double sx = 1,
         double tr = 0,
+        Set<int>? gaps,
       }) => Item(
         index: index,
         el: el,
@@ -574,6 +733,7 @@ class Engine {
         top: top,
         height: h,
         track: tr,
+        gaps: gaps,
       );
       final explicitAlign = switch (el.textAlign) {
         'left' => Place.left,
@@ -582,6 +742,24 @@ class Engine {
         _ => null,
       };
       final explicitJustify = el.textAlign == 'justify';
+      if (el.natural) {
+        // its place is the target width, or the box when it has none
+        final place = target > 0 ? target : (el.width ?? 0) / 100 * pw;
+        if (place > 0 && nat > place + 1) _overflowing.add(DafOverflowLine(index, nat, place));
+        final listed = _spacesAt(ps, el.gaps);
+        final gaps = listed.isEmpty ? null : listed;
+        final ws = explicitJustify ? _fill(ps, nat, target, gaps) : 0.0;
+        items.add(
+          mk(
+            boxW: math.max(place, nat),
+            contentW: ws > 0 ? target : nat,
+            align: explicitAlign ?? Place.right,
+            ws: ws,
+            gaps: ws > 0 ? gaps : null,
+          ),
+        );
+        return;
+      }
       if (!(target > 0)) {
         // no data-w: the box keeps its CSS width
         final w = (el.width ?? 0) / 100 * pw;
@@ -674,12 +852,19 @@ class Engine {
     } else if (el.isHead || el.isHeader) {
       var fs = cssFs;
       var ps = pieces(el, fs);
-      final nat0 = natural(ps);
+      final breaks = el.rows.isEmpty
+          ? const <int>{}
+          : _spacesAt(ps, el.rows).difference({0, el.text.length - 1}); // no empty first or last row
+      var rows = _splitRows(ps, breaks);
+      var widths = [for (final row in rows) natural(row)];
+      final nat0 = widths.reduce(math.max);
       var nat = nat0;
       final w = el.width != null ? el.width! / 100 * pw : null;
       final bw = el.borderWidth != null ? el.borderWidth! / 100 * pw : 0.0;
       final fit = el.isHeader || el.has('fit');
-      if (fit && w != null) {
+      if (el.natural) {
+        if (w != null && nat > w - 2 * bw + 1) _overflowing.add(DafOverflowLine(index, nat, w - 2 * bw));
+      } else if (fit && w != null) {
         final client = w - 2 * bw;
         final pad = el.isHeader ? 0.2 : 0.0;
         for (var k = 0; k < 20 && nat + pad * fs > client + 1; k++) {
@@ -688,17 +873,33 @@ class Engine {
         }
         if (fs != cssFs) {
           ps = pieces(el, fs);
-          nat = natural(ps);
+          rows = _splitRows(ps, breaks);
+          widths = [for (final row in rows) natural(row)];
+          nat = widths.reduce(math.max);
         }
       }
-      final boxW = w ?? nat;
-      final double right = el.right != null ? pw - el.right! / 100 * pw : (el.left ?? 0) / 100 * pw + boxW;
-      final ta = el.textAlign ?? (el.has('daf') ? 'right' : 'center');
+      final place = w ?? nat;
+      final inset = el.natural ? bw : 0.0;
+      final boxW = el.natural ? math.max(place, nat + 2 * bw) : place;
+      final double right = el.right != null ? pw - el.right! / 100 * pw : (el.left ?? 0) / 100 * pw + place;
+      final ta = el.textAlign ?? (el.has('daf') || el.natural ? 'right' : 'center');
       final align = switch (ta) {
         'right' => Place.right,
         'left' => Place.left,
+        'justify' when el.natural => Place.right,
         _ => Place.center,
       };
+      // the width a natural justified heading fills; 0: none
+      final target = ta == 'justify' && el.natural && w != null ? w - 2 * bw : 0.0;
+      // when the heading lists gaps, a row without any of them is not filled
+      final listed = target > 0 && _spacesAt(ps, el.gaps).isNotEmpty;
+      ItemRow itemRow(int i, double baseline) {
+        final row = rows[i];
+        final gaps = listed ? _spacesAt(row, el.gaps) : null;
+        final ws = _fill(row, widths[i], target, gaps);
+        return ItemRow(row, ws > 0 ? target : widths[i], baseline, wordSpacing: ws, gaps: gaps);
+      }
+
       final baseline = el.isHeader ? top + (h - fs) / 2 + fonts.baseline(role) * fs : top + fonts.baseline(role) * fs;
       items.add(
         Item(
@@ -711,12 +912,13 @@ class Engine {
           boxW: boxW,
           contentW: nat,
           align: align,
-          wordSpacing: 0,
           scaleX: 1,
           baseline: baseline,
           top: top,
           height: h,
-          frame: el.isHeader ? Rect.fromLTWH(right - boxW, top, boxW, h) : null,
+          inset: inset,
+          rows: [for (var i = 0; i < rows.length; i++) itemRow(i, baseline + i * (el.pitch ?? kDafTitlePitch) * fs)],
+          frame: el.isHeader ? Rect.fromLTWH(right - place, top, place, h) : null,
         ),
       );
     }

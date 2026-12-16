@@ -1,4 +1,4 @@
-import 'dart:ui' show Color, FontWeight, Offset, Path, Rect, Size;
+import 'dart:ui' show Color, FontFeature, FontWeight, Offset, Path, Rect, Size;
 
 import 'package:flutter/foundation.dart';
 
@@ -10,7 +10,7 @@ import 'style.dart';
 ///
 /// All coordinates are page coordinates: logical px at the page's layout width, x from the left, y from
 /// the top, the space [DafPreparedPage.paintPage] maps to its destination with
-/// [DafPreparedPage.paintTransform]. Draw [frames], then [diagrams], then [lines], in [ink] on [paper].
+/// [DafPreparedPage.paintTransform]. Draw [frames], then [diagrams], [rules] and [lines], in [ink] on [paper].
 @immutable
 class DafLayoutExport {
   /// Built by [DafPreparedPage.exportLayout].
@@ -20,6 +20,7 @@ class DafLayoutExport {
     required this.ink,
     required this.frames,
     required this.diagrams,
+    this.rules = const [],
     required this.lines,
   });
 
@@ -38,11 +39,28 @@ class DafLayoutExport {
   /// The monochrome diagrams (page format v2).
   final List<DafExportDiagram> diagrams;
 
-  /// The drawn text elements (lines, headings, the header), in drawing order.
+  /// The separator lines (the class `rule`).
+  final List<DafExportRule> rules;
+
+  /// The drawn text elements (lines, headings, the header), in drawing order. A heading with rows
+  /// ([DafElement.rows]) has one line per row, with the same [DafExportLine.element].
   final List<DafExportLine> lines;
 }
 
-/// One drawn text element: a single-line paragraph, scaled horizontally by [scaleX] around [anchorRight].
+/// A separator line: [rect] filled with the ink color.
+@immutable
+class DafExportRule {
+  /// Built by [DafPreparedPage.exportLayout].
+  const DafExportRule({required this.element, required this.rect});
+
+  /// Index of the element in [DafPage.elements].
+  final int element;
+
+  /// The filled rectangle.
+  final Rect rect;
+}
+
+/// One drawn text element, or one row of a heading: a single-line paragraph, scaled horizontally by [scaleX] around [anchorRight].
 ///
 /// A point of the paragraph (its own coordinates, before the scale) maps to the page with [toPage]. The
 /// boxes of [runs] are already in page coordinates.
@@ -51,12 +69,14 @@ class DafExportLine {
   /// Built by [DafPreparedPage.exportLayout].
   const DafExportLine({
     required this.element,
+    this.row = 0,
     required this.bounds,
     required this.baseline,
     required this.scaleX,
     required this.anchorRight,
     required this.origin,
     required this.wordSpacing,
+    this.gaps = const [],
     required this.track,
     required this.runs,
   });
@@ -64,7 +84,10 @@ class DafExportLine {
   /// Index of the element in [DafPage.elements].
   final int element;
 
-  /// The element's box ([DafPreparedPage.elementRect]).
+  /// The row of a heading with rows ([DafElement.rows]), from 0 at the top; 0 for any other element.
+  final int row;
+
+  /// The element's box ([DafPreparedPage.elementRect]), the same for all rows of a heading.
   final Rect bounds;
 
   /// y of the alphabetic baseline of the line's text.
@@ -80,13 +103,20 @@ class DafExportLine {
   /// The paragraph's origin relative to (anchorRight, 0), before [scaleX].
   final Offset origin;
 
-  /// The px added after each space (before [scaleX]); 0 for most lines.
+  /// The px added after each space (before [scaleX]), or only after the spaces in [gaps]; 0 for most lines. Each
+  /// row of a justified heading has its own.
   final double wordSpacing;
+
+  /// The only spaces that take [wordSpacing], as offsets in [DafElement.text] (those of this [row]); empty: every
+  /// space does.
+  final List<int> gaps;
 
   /// The letter spacing of tracked letters in em of each run's [DafExportRun.emSize] (`track`).
   final double track;
 
-  /// The line's runs in element order (one per [DafElement.runs] entry).
+  /// The line's runs in element order: one per [DafElement.runs] entry. A row of a heading has only the runs
+  /// with text in it; a run that goes on in the next row is in both, each with its part, and the space the row
+  /// breaks at ends the row, without width.
   final List<DafExportRun> runs;
 
   /// Maps a point of the paragraph to page coordinates.
@@ -106,6 +136,7 @@ class DafExportRun {
     required this.role,
     required this.fontFamily,
     required this.fontFamilyFallback,
+    this.fontFeatures = const [],
     required this.fontWeight,
     required this.fontSize,
     required this.emSize,
@@ -122,10 +153,10 @@ class DafExportRun {
   /// Index of the run in [DafElement.runs].
   final int run;
 
-  /// The run's UTF-16 range [start, end) in [DafElement.text].
+  /// The UTF-16 range [start, end) of [text] in [DafElement.text].
   final int start, end;
 
-  /// The text drawn: the run's text, unchanged.
+  /// The text drawn: the run's text, unchanged (its part in this row of a heading with rows).
   final String text;
 
   /// The run's typeface role (square, Rashi script or title), which [fontFamily] resolves.
@@ -138,6 +169,9 @@ class DafExportRun {
 
   /// The fallback families, in order ([DafFonts.fallback]).
   final List<String> fontFamilyFallback;
+
+  /// The OpenType features the run is shaped with.
+  final List<FontFeature> fontFeatures;
 
   /// The weight drawn: 400, or 700 for bold runs and headings.
   final FontWeight fontWeight;
@@ -152,7 +186,8 @@ class DafExportRun {
   /// The px added after each tracked letter (before the line's scaleX); see [DafExportBox.spacing].
   final double letterSpacing;
 
-  /// The px added after each space (before the line's scaleX).
+  /// The px added after each space (before the line's scaleX), or only after those in the line's
+  /// [DafExportLine.gaps]; [DafExportBox.spacing] tells it per space.
   final double wordSpacing;
 
   /// A raised reference mark (`mk`), drawn in its own paragraph above the line's baseline.

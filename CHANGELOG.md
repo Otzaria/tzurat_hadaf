@@ -1,3 +1,42 @@
+## 0.11.0
+
+New optional keys of the page format, all described in DAF-FORMAT. Page payload versions and storage formats are
+unchanged, and pages without these keys lay out exactly as in 0.10.0. A page that uses any of them requires
+renderer 0.11.0: older readers ignore the new keys, so a host must check the version.
+
+- **Breaking:** `DafRun.toJson()` returns `List<Object?>` instead of `List<Object>`, since an anchor can be `null`.
+- Anchors of four numbers, `[srcIndex, firstWord, nSource, nText]`, for print that differs from its source: an
+  abbreviation, a replaced word, or an insertion (`nSource` 0). `DafRunSource.sourceWords`, `textWords` and
+  `differs`. Such a run stands for its source range as a whole: `sourcesForRange`, `selectedSources` and the hit
+  test give the whole range (empty, at its place, for an insertion), and `rangesForSource` gives the whole run; an
+  insertion only when the asked words include both its neighbours or no word range is given.
+  `DafSourceSpan.wholeWords` is the number of words in that range.
+- An explicit `null` anchor (reviewed, no official source) is kept: `DafRun.unsourced`. The constructor
+  `DafRun.anchored` takes every optional field of a run.
+- Run targets: a fourth item in a run points to the `srcs` entry of the text it refers to (`DafRun.target`,
+  `DafHit.target`), such as a printed reference or the note of a reference mark. `DafTextIndex.targetsForRange`
+  lists the texts a range refers to. Two adjacent marks of which either one has a target are drawn without the gap
+  between them. `DafHit.sourceWordEnd` is the end of the source words at the point.
+- Run flags `square` and `title` (that font at regular weight, without a change of size) and `hang` (a mark that
+  takes no width, in a page header or an enlarged word; it stands above the word, higher than a usual mark, except
+  in an enlarged word without `"jc":"flex-start"`).
+- Element keys `natural` (letters at their natural width: no squeeze, stretch, tracking or smaller font; with
+  `"ta":"justify"` the word spaces fill the line, or each row of a heading), `gaps` (the only spaces that widen
+  then), `rows` and `pitch` (a heading of several rows that stays one text; the default distance between them is
+  `kDafTitlePitch`). `DafLayout.overflowLines` lists the natural lines and headings wider than their place.
+- The class `rule` (`DafElement.isRule`): a separator line in the ink color.
+- Page key `faces` (`DafPage.faces`, `DafPageFace`): names for a font at a given size and with given OpenType
+  features, which `fonts` can use, so one font file serves at several sizes. A host gives features to its own fonts
+  with `DafFace.features`, or `squareFeatures`, `rashiFeatures` and `titleFeatures` of `DafFonts`.
+- Page key `styles`: element keys shared by several elements through `s`. They are resolved when the page is
+  read, and `toJson()` writes them on the elements.
+- Layout export: `DafLayoutExport.rules`, `DafExportRun.fontFeatures`, `DafExportLine.gaps` and
+  `DafExportLine.row`. A heading with `rows` is exported as several `DafExportLine`s with the same `element`, one
+  per row.
+- `DafPage.toJson` keeps the word counts of an anchor, which were dropped before.
+- DAF-FORMAT documents the keys `si` and `so`, the `title` and `lineIndex` of a `srcs` entry, and the renderer
+  version each key needs.
+
 ## 0.10.0
 
 - Tracking: a word joiner (U+2060) does not end the word, so the letter after it is still spaced; other

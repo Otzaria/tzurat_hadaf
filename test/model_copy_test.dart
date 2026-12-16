@@ -6,8 +6,8 @@ import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 import 'diagram_test.dart' show diagramPage;
 import 'helpers.dart';
 
-/// A page that sets every key of the format (doc/DAF-FORMAT.md). A key added to the format goes here, so
-/// toJson and copyWith must carry it.
+/// A page that sets every key of the format (doc/DAF-FORMAT.md) except `styles` and `s`, which toJson expands.
+/// A key added to the format goes here, so toJson and copyWith must carry it.
 Map<String, dynamic> everyKeyPage() => {
   'v': 1,
   'tract': 'ברכות',
@@ -20,6 +20,14 @@ Map<String, dynamic> everyKeyPage() => {
   'rashiEm': 0.9,
   'track': 0.04,
   'fonts': {'square': 'A', 'rashi': 'B', 'title': 'C'},
+  'faces': {
+    'A': {
+      'font': 'F',
+      'size': 0.96544,
+      'features': {'ss01': 1, 'liga': 0},
+    },
+    'C': {'font': 'G'},
+  },
   'srcs': [
     {'ref': 'ברכות ב א', 'title': 'ברכות', 'lineIndex': 3},
     {'ref': 'רש"י ברכות ב א'},
@@ -34,7 +42,7 @@ Map<String, dynamic> everyKeyPage() => {
       'h': 1.2,
       'fs': 1.1,
       'bw': 0.2,
-      'ta': 'center',
+      'ta': 'justify',
       'jc': 'flex-start',
       'dw': 39.5,
       'df': 0.95,
@@ -46,6 +54,8 @@ Map<String, dynamic> everyKeyPage() => {
       'si': 'r',
       'so': 7,
       'fonts': {'rashi': 'D'},
+      'natural': true,
+      'gaps': [7],
       'runs': [
         [
           'מאימתי',
@@ -61,7 +71,45 @@ Map<String, dynamic> everyKeyPage() => {
           <String>[],
           [1, 1],
         ],
+        [
+          ' תא שמע',
+          <String>[],
+          [0, 2, 2],
+        ],
+        [
+          ' ת"ש',
+          <String>[],
+          [0, 4, 2, 1],
+          1,
+        ],
+        [' נוסף', <String>[], null],
+        [
+          'ב',
+          ['mk', 'hang'],
+          null,
+          0,
+        ],
       ],
+    },
+    {
+      'c': ['head'],
+      't': 1,
+      'rows': [4],
+      'pitch': 1.3,
+      'runs': [
+        [
+          'הדרן עלך',
+          ['title'],
+        ],
+      ],
+    },
+    {
+      'c': ['rule'],
+      'r': 10,
+      't': 80,
+      'w': 30,
+      'h': 0.05,
+      'runs': <Object>[],
     },
   ],
 };
@@ -102,13 +150,13 @@ void main() {
 
   test('copyWith replaces what it is given', () {
     final page = DafPage.fromJson(everyKeyPage());
-    final e = page.elements.single;
+    final e = page.elements.first;
     final changed = page.copyWith(
       elements: [
         e.copyWith(runs: [for (final r in e.runs) r.copyWith(text: r.text.replaceAll('א', 'ה'))]),
       ],
     );
-    expect(changed.elements.single.text, 'מהימתיה קורין');
+    expect(changed.elements.single.text, 'מהימתיה קורין תה שמע ת"ש נוסףב');
     expect(changed.elements.single.runs.first.source?.firstWord, 0);
     expect(changed.elements.single.streamOrder, 7);
     expect(changed.sourceDetails.first.lineIndex, 3);
@@ -118,7 +166,7 @@ void main() {
   test('every copyWith parameter replaces its field', () {
     final page = DafPage.fromJson(everyKeyPage());
     final o = DafPage.fromJson(diagramPage());
-    final e = page.elements.single, d = o.elements.single;
+    final e = page.elements.first, d = o.elements.single;
     final r = e.runs.first;
     final copy = page.copyWith(
       tract: o.tract,
@@ -131,6 +179,7 @@ void main() {
       rashiEm: 0.8,
       track: 0.1,
       fonts: const {'square': 'Z'},
+      faces: const {'Z': DafPageFace(font: 'H', size: 2)},
       sourceDetails: o.sourceDetails,
       elements: [
         e.copyWith(
@@ -154,9 +203,14 @@ void main() {
           streamId: d.streamId,
           streamOrder: 9,
           fonts: const {'title': 'Q'},
+          natural: false,
+          gaps: const [1],
+          rows: const [2],
+          pitch: 1.5,
           diagram: d.diagram,
           runs: [
-            r.copyWith(text: 'שמע', flags: const ['lead'], source: const DafRunSource(0, 4)),
+            r.copyWith(text: 'שמע', flags: const ['lead'], source: const DafRunSource(0, 4), target: 1),
+            r.copyWith(text: 'ג', unsourced: true),
           ],
         ),
       ],
@@ -174,6 +228,9 @@ void main() {
         'rashiEm': 0.8,
         'track': 0.1,
         'fonts': {'square': 'Z'},
+        'faces': {
+          'Z': {'font': 'H', 'size': 2},
+        },
         'srcs': diagramPage()['srcs'],
         'els': [
           {
@@ -197,12 +254,21 @@ void main() {
             'si': 'bg',
             'so': 9,
             'fonts': {'title': 'Q'},
+            'gaps': [1],
+            'rows': [2],
+            'pitch': 1.5,
             'diagram': (diagramPage()['els'] as List).single['diagram'],
             'runs': [
               [
                 'שמע',
                 ['lead'],
                 [0, 4],
+                1,
+              ],
+              [
+                'ג',
+                ['b'],
+                null,
               ],
             ],
           },

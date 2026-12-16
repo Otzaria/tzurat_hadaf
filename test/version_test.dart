@@ -18,8 +18,10 @@ void main() {
     expect(dafRendererSupports('0.9.0'), isTrue);
     expect(dafRendererSupports('0.9.12'), isTrue);
     expect(dafRendererSupports('0.10.0-dev.1'), isTrue);
-    expect(dafRendererSupports('0.10.1'), isFalse);
-    expect(dafRendererSupports('0.11.0'), isFalse);
+    expect(dafRendererSupports('0.10.1'), isTrue);
+    expect(dafRendererSupports('0.11.0'), isTrue);
+    expect(dafRendererSupports('0.11.1'), isFalse);
+    expect(dafRendererSupports('0.12.0'), isFalse);
     expect(dafRendererSupports('1.0.0'), isFalse);
     expect(dafRendererSupports('0.10'), isFalse);
     expect(dafRendererSupports('latest'), isFalse);

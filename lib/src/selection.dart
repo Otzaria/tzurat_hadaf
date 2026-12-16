@@ -29,12 +29,16 @@ class DafTextFragment {
 
 /// A run with a source in a fragment: [start, end) in the fragment's text, its source and first word.
 class DafSourceSpan {
-  const DafSourceSpan(this.source, this.start, this.end, this.firstWord, [this.sourceIndex = -1]);
+  const DafSourceSpan(this.source, this.start, this.end, this.firstWord, [this.sourceIndex = -1, this.wholeWords]);
   final DafTextSource source;
   final int start, end, firstWord;
 
   /// Index of [source] in [DafPage.sourceDetails] (-1 when built without it).
   final int sourceIndex;
+
+  /// The number of source words the run stands for as a whole, when it differs from its source
+  /// ([DafRunSource.differs]; 0: an insertion before [firstWord]). Null when its words match word by word.
+  final int? wholeWords;
 }
 
 /// A character range of one element of a page: UTF-16 offsets [start, end) into [DafElement.text], the
@@ -86,7 +90,8 @@ class DafTextMatch {
 }
 
 /// Words of one source that a page range covers ([DafTextIndex.sourcesForRange]): words
-/// [wordStart, wordEnd) of [source], counted as [DafRunSource.firstWord] counts them.
+/// [wordStart, wordEnd) of [source], counted as [DafRunSource.firstWord] counts them. The range is empty,
+/// with [wordStart] == [wordEnd], when only an insertion before that word is covered.
 @immutable
 class DafSourceRange {
   /// The words `[wordStart, wordEnd)` of [source] (`srcs[sourceIndex]`).
@@ -138,8 +143,13 @@ class DafTextIndex {
               offset + run.text.length,
               src.firstWord,
               src.sourceIndex,
+              src.differs ? src.sourceWords : null,
             ),
           );
+        }
+        final target = run.target;
+        if (target != null && target >= 0 && target < page.sourceDetails.length && run.text.isNotEmpty) {
+          (_targets[i] ??= []).add((offset, offset + run.text.length, page.sourceDetails[target]));
         }
         if (run.flags.contains('mk') && run.text.isNotEmpty) {
           (_marks[i] ??= []).add((offset, offset + run.text.length));
@@ -162,6 +172,9 @@ class DafTextIndex {
 
   /// Reference marks (`mk` runs) per element: skipped by [find].
   final _marks = <int, List<(int, int)>>{};
+
+  /// Runs with a [DafRun.target] per element: [start, end) and the text they refer to.
+  final _targets = <int, List<(int, int, DafTextSource)>>{};
 
   static String? streamFor(DafPage page, DafElement element) {
     final stream = element.selectionStream;
@@ -304,7 +317,10 @@ class DafTextIndex {
   /// property: [ref], [lineIndex], [title] or [sourceIndex] (index into [DafPage.sourceDetails]).
   ///
   /// Words are counted per run from [DafRunSource.firstWord]: the run's first word (the one its first
-  /// letter belongs to) has that index, and each later word of the run one more.
+  /// letter belongs to) has that index, and each later word of the run one more. A run that differs from its
+  /// source ([DafRunSource.differs]) matches as a whole when any of its source words is asked for; an
+  /// insertion only when the asked words reach past both its sides ([wordStart] before its place and
+  /// [wordEnd] after it; null is open).
   List<DafTextRange> rangesForSource({
     String? ref,
     int? lineIndex,
@@ -321,11 +337,7 @@ class DafTextIndex {
           if (lineIndex != null && span.source.lineIndex != lineIndex) continue;
           if (title != null && span.source.title != title) continue;
           if (sourceIndex != null && span.sourceIndex != sourceIndex) continue;
-          final words = wordRanges(f.text.substring(span.start, span.end));
-          for (var k = 0; k < words.length; k++) {
-            final w = span.firstWord + k;
-            if ((wordStart != null && w < wordStart) || (wordEnd != null && w >= wordEnd)) continue;
-            final a = span.start + words[k].$1, b = span.start + words[k].$2;
+          for (final (a, b) in _matches(f.text, span, wordStart, wordEnd)) {
             final last = out.isEmpty ? null : out.last;
             // one range per stretch: words of the same element joined over the space between them
             if (last != null &&
@@ -343,27 +355,78 @@ class DafTextIndex {
     return out;
   }
 
+  /// The parts of [span] that stand for the source words [wordStart, wordEnd) (null: no bound).
+  static Iterable<(int, int)> _matches(String text, DafSourceSpan span, int? wordStart, int? wordEnd) sync* {
+    final words = wordRanges(text.substring(span.start, span.end));
+    final whole = span.wholeWords, first = span.firstWord;
+    if (whole == null) {
+      for (var k = 0; k < words.length; k++) {
+        final w = first + k;
+        if ((wordStart != null && w < wordStart) || (wordEnd != null && w >= wordEnd)) continue;
+        yield (span.start + words[k].$1, span.start + words[k].$2);
+      }
+      return;
+    }
+    final bool hit;
+    if (whole == 0) {
+      hit = (wordStart == null || wordStart < first) && (wordEnd == null || first < wordEnd);
+    } else {
+      hit = math.max(wordStart ?? first, first) < math.min(wordEnd ?? first + whole, first + whole);
+    }
+    if (hit && words.isNotEmpty) yield (span.start + words.first.$1, span.start + words.last.$2);
+  }
+
   /// The source words [range] covers: per source, the words it touches, in the order they appear.
+  /// Touching any of a run that differs from its source ([DafRunSource.differs]) covers all its source
+  /// words; an insertion alone gives an empty range at its place.
   /// Text without a source is left out. An empty range is a caret on the character at its offset; at the
   /// end of the element, on the last character, as [DafPreparedPage.hitTest] answers there.
   List<DafSourceRange> sourcesForRange(DafTextRange range) {
     final f = fragments[range.element];
     return f == null ? const [] : _sourceRanges(f, range.start, range.end);
   }
+
+  /// The texts that the runs [range] touches refer to ([DafRun.target]), in the order they appear, each entry
+  /// of [DafPage.sourceDetails] once. Reference marks and runs without a source count too; a target that is
+  /// not in [DafPage.sourceDetails] is left out. An empty range is a caret, as in [sourcesForRange].
+  List<DafTextSource> targetsForRange(DafTextRange range) {
+    final f = fragments[range.element];
+    if (f == null) return const [];
+    final out = <DafTextSource>[];
+    for (final (a, b, source) in _targets[range.element] ?? const <(int, int, DafTextSource)>[]) {
+      if (_touched(f.text, range.start, range.end, a, b) == null) continue;
+      if (!out.any((s) => identical(s, source))) out.add(source);
+    }
+    return out;
+  }
+}
+
+/// The characters of the run [runStart, runEnd) of [text] that [start, end) touches, or null: white space at
+/// either end touches nothing, and an empty range is a caret on the character at its offset.
+(int, int)? _touched(String text, int start, int end, int runStart, int runEnd) {
+  if (start == end) {
+    final at = caretChar(text, start);
+    return runStart <= at && at < runEnd ? (at, at + 1) : null;
+  }
+  final (a, b) = trimSpace(text, math.max(start, runStart), math.min(end, runEnd));
+  return a < b ? (a, b) : null;
 }
 
 /// [DafTextIndex.sourcesForRange] on the line [f].
 List<DafSourceRange> _sourceRanges(DafTextFragment f, int start, int end) {
   final out = <DafSourceRange>[];
-  final at = start == end ? caretChar(f.text, start) : start;
   for (final span in f.sources) {
-    final caret = start == end && span.start <= at && at < span.end;
-    // white space at either end touches no word
-    final (a, b) = trimSpace(f.text, math.max(start, span.start), math.min(end, span.end));
-    if (a >= b && !caret) continue;
-    final text = f.text.substring(span.start, span.end);
-    final w0 = span.firstWord + wordOrdinalAt(text, (caret ? at : a) - span.start);
-    final w1 = caret ? w0 + 1 : span.firstWord + wordOrdinalAt(text, b - 1 - span.start) + 1;
+    final touched = _touched(f.text, start, end, span.start, span.end);
+    if (touched == null) continue;
+    final int w0, w1;
+    if (span.wholeWords case final whole?) {
+      w0 = span.firstWord;
+      w1 = w0 + whole;
+    } else {
+      final text = f.text.substring(span.start, span.end);
+      w0 = span.firstWord + wordOrdinalAt(text, touched.$1 - span.start);
+      w1 = span.firstWord + wordOrdinalAt(text, touched.$2 - 1 - span.start) + 1;
+    }
     final i = out.indexWhere((r) => r.sourceIndex == span.sourceIndex);
     if (i < 0) {
       out.add(DafSourceRange(span.source, span.sourceIndex, w0, w1));
