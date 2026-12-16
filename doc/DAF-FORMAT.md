@@ -87,10 +87,63 @@ compression it does not know.
   The names are agreed between the generator and the display program. A role left out uses the display
   program's font. A display program draws a named font only if it has that font, and otherwise uses its own
   font for the role (the lines may then not keep their measured widths). Role names a reader does not know
-  are ignored; a value that is not a non-empty string makes the page invalid. An element may carry its own
-  `fonts` (see [Element](#element)).
+  are ignored; a value that is not a non-empty string makes the page invalid. A name is looked up first in the
+  page's `faces`, then among the display program's fonts. An element may carry its own `fonts` (see
+  [Element](#element)).
+- **`faces`** (optional object, needs renderer 0.11.0): names for a font at a given size and with given features.
+  See [Faces](#faces).
+- **`styles`** (optional array, needs renderer 0.11.0): element keys shared by several elements. See
+  [Styles](#styles).
+- **`srcs`** (optional array): the text addresses that runs point to, as anchors or as targets. See
+  [Sources](#sources).
 - **Required page keys:** `v`, `tract`, `page`, `w`, `h`, `boldEm`, `leadEm`, `els` (`els` may be empty: two
-  pages of the Shas are blank). `srcs`, `stretch`, `rashiEm`, `track` and `fonts` are optional. A reader refuses a page whose `v` is not an integer it knows.
+  pages of the Shas are blank). `srcs`, `stretch`, `rashiEm`, `track`, `fonts`, `faces` and `styles` are optional.
+  A reader refuses a page whose `v` is not an integer it knows.
+
+### Faces
+
+Needs renderer 0.11.0.
+
+```json
+{
+  "faces": {
+    "label": {"font": "Romm Vilna", "size": 0.965},
+    "closing": {"font": "Romm Vilna", "size": 0.862, "features": {"ss01": 1}}
+  },
+  "fonts": {"square": "Romm Vilna", "title": "label"}
+}
+```
+
+A value in `fonts`, of the page or of an element, is the name of an entry in `faces` or, when there is none, a
+font name as before. So one font file can serve at several sizes on a page.
+
+| key | type | meaning |
+|---|---|---|
+| `font` | string | the font name, agreed between the generator and the display program |
+| `size` | number | optional: the whole size adjustment of the font (as CSS `size-adjust`), from 0.5 to 2. It replaces the display program's own adjustment of that font and is not multiplied by it. Absent: the display program's adjustment |
+| `features` | object | optional: OpenType features, each a tag of four printable ASCII characters with an integer of 0 or more |
+
+A malformed entry, or a `size` outside the range, makes the page invalid. When the display program does not have the `font`, the role falls back as for any missing font name.
+
+### Styles
+
+Needs renderer 0.11.0.
+
+```json
+{
+  "styles": [{"c": ["line", "mg"], "fs": 1.14, "ta": "justify", "natural": true, "dk": "mh"}],
+  "els": [{"s": 0, "r": 89.465, "t": 3.109, "w": 10.312, "h": 0.769, "dw": 10.3118, "runs": []}]
+}
+```
+
+An element with `s` takes the keys of `styles[s]` (from 0). A key the element carries itself replaces the one of
+the style as a whole; `c` and `fonts` are not merged. With the style applied, every element must have `c`.
+
+These keys are allowed in a style: `c`, `w`, `h`, `dw`, `fs`, `bw`, `ta`, `jc`, `df`, `track`, `fonts`, `natural`,
+`pitch`, `dk`, `db`, `si`. Any other element key in a style (`r`, `l`, `t`, `so`, `ink`, `short`, `gaps`, `rows`,
+`runs`, `diagram`, `s`), or an `s` with no such style, makes the page invalid. A reader ignores keys it does not
+know, as elsewhere in the page. The table only shortens the page: the page means the same as with every key
+written on its elements, and a program that writes a page back may write it so.
 
 ### Element
 
@@ -98,7 +151,8 @@ An element is one positioned line, heading or header of the page. Elements are i
 
 | key | type | meaning |
 |---|---|---|
-| `c` | array of strings | class tokens: the kind of the element (`line`, `head`, `header`) and its modifiers |
+| `c` | array of strings | class tokens: the kind of the element (`line`, `head`, `header`, `diagram`, `rule`) and its modifiers |
+| `s` | integer | optional: index of the element's style in the page's `styles` (needs renderer 0.11.0) |
 | `r` | number | right edge, % of page width |
 | `l` | number | left edge, % of page width |
 | `t` | number | top, % of page height |
@@ -111,32 +165,72 @@ An element is one positioned line, heading or header of the page. Elements are i
 | `dw` | number | target width of the line, % of page width |
 | `df` | number | expected squeeze of the line |
 | `track` | number | optional local justified-line tracking budget in em; absent or null inherits the page budget; zero disables it |
+| `natural` | boolean | `true`: the letters keep their natural width (needs renderer 0.11.0, see below) |
+| `gaps` | array of integers | the only spaces that widen on a justified `natural` line or heading (needs renderer 0.11.0, see below) |
+| `rows` | array of integers | headings: the spaces at which the heading breaks into rows (needs renderer 0.11.0, see below) |
+| `pitch` | number | headings with `rows`: the distance between rows, in units of the font size; default 1.15 (needs renderer 0.11.0) |
 | `ink` | number | ink width hint |
 | `short` | string | short-line marker |
 | `dk` | string | margin lines: the commentary kind (`rc`, `to`, `em`, `rg`, `mh`, `gl`, `ty`, `tr`, `rn`, `rz`, `sm`, `rs`, ...); not drawn |
 | `db` | integer | margin lines: the number of the margin block on the page; not drawn |
+| `si` | string | optional: the id of the logical text stream the element belongs to; not drawn (see below) |
+| `so` | integer | optional: the element's place in its stream; not drawn (see below) |
 | `fonts` | object | optional: the fonts of this element's runs, by role, as in the page's `fonts` |
 | `runs` | array | the inline content |
 
-- Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty).
+- Each key is present only when it applies, except `c` and `runs`, which every element has (`runs` may be empty,
+  and `c` may come from the element's style).
 - Element `track` uses the page's existing tracking rules, but is clamped independently to 0–0.5 em
   (`kDafMaxElementTrack`); the page cap stays 0.08 em. It must be finite and numeric when non-null.
   It does not activate tracking for headings, nonjustified lines or lines without word spaces.
   A non-null value needs renderer 0.9.0 or newer even when zero, since older readers ignore it.
 - Numbers are plain decimals without an exponent and can have trailing zeros (`"h":1.540`). The lengths and
   `dw`/`df`/`ink`/`boldEm`/`leadEm`/`stretch`/`rashiEm`/`track` always have a decimal point (read them as doubles); `v`, `w`, `h` of the page
-  and `db` are integers.
+  and `s`, `db`, `so`, `gaps` and `rows` are integers.
+- **`natural`** (needs renderer 0.11.0): the line or heading is drawn with its letters at their natural width. It is
+  never squeezed, stretched or tracked, and its font size is not reduced to fit. With `"ta":"justify"` the word
+  spaces widen until the text fills its place: the target width `dw` of a line (a line with `w` and no `dw` is
+  not filled), or the width `w` of a heading inside its border `bw`. In a heading with `rows` every row is filled,
+  the last one too. A line or row of one word has no space to widen and is aligned to the right. Without
+  `justify` the element is aligned by `ta`, to the right when `ta` is absent, also in a heading. A `natural` line
+  or heading wider than its place is drawn at its full width, and the reader can report it
+  (`DafLayout.overflowLines` in the Flutter package).
+- **`gaps`** (needs renderer 0.11.0): UTF-16 offsets, in the element's text (its runs' texts joined), of the spaces
+  that take the justification; all other spaces keep their natural width. The offsets increase, and each is that
+  of a space (U+0020) outside `mk` runs. It requires a line or a heading with `natural` and `"ta":"justify"`. In
+  a heading with `rows`, a row without any of these spaces is not filled, and the space a row breaks at has no
+  width even when it is listed.
+- **`rows`** (needs renderer 0.11.0): UTF-16 offsets of spaces in the text of a heading (`head`), under the same rule
+  for the offsets. The heading breaks into rows at each of them, so neither its first nor its last character can
+  be one. It stays one text for selection, copying and search.
+  `pitch` is the distance from one row to the next.
+- **`si`** and **`so`**: elements with the same `si` are one continuous text for selection, copying and search, in
+  the order of their `so`, and the text goes on in the same stream of the next page. A stream named `head`, or
+  whose name starts with `head:`, stays within its page. Without `si` the stream follows from the kind of the
+  element: `g` for the header and the `g` lines, `r`, `t`, and `mg:` with the `dk` (or else the `db`) of a margin
+  line; a heading then has no stream and cannot be selected. Without `so` the order is the element's index in
+  `els`, with the header first. Elements with the class `catch` or `diagram` are in no stream.
+- **Separator line** (needs renderer 0.11.0): an element with the class `rule` is a filled rectangle in the ink
+  color, `{"c":["rule"],"r":10,"t":80,"w":30,"h":0.05,"runs":[]}`. It requires `t`, `w`, `h` and either `r` or `l`. Its
+  `runs` is empty, so it is not selected and not read aloud.
 - **`fonts`** (optional object): the same shape and rules as the page's `fonts`, for example
   `{"rashi": "Mekorot-Medium"}` on a line set smaller in a heavier face. A role it names replaces the page's font
   for that role in this element only; a role it leaves out uses the page's `fonts`, and then the display
   program's font. A named font the display program does not have falls back the same way. The element is
   measured and drawn with the same fonts. Other elements keep the page's fonts.
 - Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
-  `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`. A reader ignores tokens it does not know.
+  `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`, `diagram`, `rule`. A reader ignores tokens it
+  does not know.
 
 ### Runs
 
-`runs` is an array of `[text, flags]` or `[text, flags, src]`.
+`runs` is an array of runs in one of these forms:
+
+| form | use |
+|---|---|
+| `[text, flags]` | a run that says nothing about its source: spaces only, an empty run, or text that was not classified |
+| `[text, flags, anchor]` | a run whose words are in a source, or `null` |
+| `[text, flags, anchor, target]` | also points to a text the run refers to (needs renderer 0.11.0) |
 
 - **`text`:** plain text. Line breaks do not occur inside a line.
 - **`flags`:** the stack of inline styles around the text, outer to inner. Each is one of:
@@ -149,25 +243,108 @@ An element is one positioned line, heading or header of the page. Elements are i
   | `mk` | raised reference mark |
   | `cap` | large initial |
   | `rashi` | Rashi script inside a square-script line (the Rema's gloss in a Shulchan Arukh line) |
+  | `square` | the square font at regular weight; it does not change the size (needs renderer 0.11.0) |
+  | `title` | the title font at regular weight; it does not change the size (needs renderer 0.11.0) |
+  | `hang` | together with `mk`, in a page header or an enlarged word: the mark takes no width, so the word stays in its place. A mark that follows it directly is drawn beside it. In a header, and in an enlarged word with `"jc":"flex-start"`, it stands higher than a usual mark, above the word: it is centered in the height of the element like the word, by its own size, and raised from there by 0.85 of its size (needs renderer 0.11.0) |
 
-  When `rashi` is combined with `b`, `lead` or `cap`, the innermost of them sets the script.
-  A reader keeps flags it does not know and draws the text as if they were absent.
+  When several flags set the font (`b`, `lead`, `cap`, `rashi`, `square`, `title`), the innermost of them decides.
+  A reader keeps flags it does not know and draws the text as if they were absent, so a page that uses a flag
+  newer than its reader is drawn differently; a host prevents this by checking the required renderer
+  (see [Required renderer](#required-renderer)).
 - **Coordinates for readers:** positions are in percent of the page; a display program chooses its own pixel
   units (the Flutter package lays out at a width of 1000 logical pixels and scales).
   Two neighbouring runs may have the same flags. A run of spaces only (between two styled words) is a run like
   any other.
 - A page can have no elements (`"els":[]`).
-- **`src`** (optional): where the run's words are in the Otzaria text, `[srcIndex, firstWordIndex]`. `srcIndex`
-  points into the page's optional `srcs` array of `{"ref": heRef}` objects. Readers that do not need it ignore it.
-  When no run has it, `meta` has `sources = none`.
+- **`anchor`** (optional): where the run's words are in the Otzaria text. See [Anchors](#anchors).
+- **`target`** (optional): the text the run refers to. See [Targets](#targets).
+
+### Sources
+
+`srcs` is an optional array of the text addresses that runs point to by index, from 0:
+
+| key | type | meaning |
+|---|---|---|
+| `ref` | string | the address of the line in its book (`heRef`) |
+| `title` | string | the title of the book; required in an entry used as a target |
+| `lineIndex` | integer | the line's index in the book, from 0 |
+
+`title` and `ref` together identify the line. `lineIndex` is a hint that saves a lookup: line numbers can change
+between releases of the text, so a host that finds another `ref` there must look the line up by `title` and `ref`.
+
+Readers that do not need sources ignore `srcs`, the anchors and the targets. When no run has an anchor, `meta` has
+`sources = none`.
+
+### Anchors
+
+| anchor | meaning |
+|---|---|
+| `[srcIndex, firstWord]` | the run's words are the words of the source line `srcs[srcIndex]` from `firstWord` on, as many as the run has |
+| `[srcIndex, firstWord, n]` | the same, with the number of words written out: the `n` words of the run are the `n` words of the source |
+| `[srcIndex, firstWord, nSource, nText]` | the print differs from the source: the `nText` words of the run stand for `nSource` words of the source (needs renderer 0.11.0) |
+| `null` | the run was reviewed and has no official source |
+
+A run without an anchor was not classified; an explicit `null` says that it was, and that its words are in no
+official source. Both leave the run without a source. A program that writes a page back keeps the difference.
+
+For example, with `srcs[0]` a line of the text:
+
+- Two words that the print abbreviates into one (`תא שמע` printed as `ת"ש`): `[0, 12, 2, 1]`.
+- One word replaced by another: `[0, 5, 1, 1]`.
+- A word the print adds before word 37: `[0, 37, 0, 1]`.
+- Words of the source that the print leaves out have no run. They are a gap in the sequence of anchors, which is
+  valid.
+
+Rules for the counts:
+
+- `n` and `nText` are the number of words of the run's `text`, by the [word rule](#counting-source-words), and at
+  least 1.
+- `nSource` is 0 or more. 0 is an insertion, placed before the word `firstWord`.
+- `firstWord + n` and `firstWord + nSource` are at most the number of words of the source line. So an insertion
+  after the last word has `firstWord` equal to that number.
+- In a run with four numbers no printed word corresponds to a particular source word; the run as a whole stands
+  for the whole source range. A writer splits the text so that only the part that differs is such a run.
+- When such a part is broken between two printed lines, the runs on both lines carry the same source range.
+- Two runs may point to the same source word, for example when the style changes inside a word.
+
+Rules for the text. Texts are compared by their letters only: nikud, cantillation marks and punctuation are
+ignored, and a final letter equals its ordinary form.
+
+- With two or three numbers the letters of the run equal those of the source words. The first and the last word
+  may be a part of the source word.
+- With four numbers the text must differ from the source. Where it is equal the anchor has three numbers, so that
+  a reader can trust four numbers to mean a difference.
+
+A reader of a page does not have the source text and does not check these rules; they bind writers and programs
+that validate a page against its sources.
+
+### Targets
+
+Needs renderer 0.11.0. `target` is an index into `srcs`: the text a reader opens from this run, such as the place
+a printed reference names or the note a reference mark belongs to. The entry must have `title` and `ref`.
+
+```
+[" פסחים ד.", [], null, 7]          a reference that is in no source text
+["א", ["mk"], null, 7]              a reference mark
+["כדאיתא בפסחים", [], [0, 20, 2], 7]   a reference inside the text of a source
+```
+
+- A target is not a source of the run. It does not take part in copying with sources, in finding the words of a
+  source on the page, or in what the page covers.
+- A run has at most one target; two references in a row are two runs.
+- Two adjacent marks with different targets are two `mk` runs. When either of them has a target, the first or the
+  second, the two are drawn without the usual gap between them, so they take the same width as one run with both
+  letters. When neither has one, the gap stays.
+- A host that finds the book but not the `ref` can open the book; without the book the run is not a link.
 
 ### Counting source words
 
-`firstWordIndex` (`DafRunSource.firstWord`) is the ordinal, from 0, of the word that the run's first letter
-belongs to among the words of the stored Otzaria line of `srcs[srcIndex]`. The words a run covers are that word
-and one more for each later word in the run's `text`. A count of a run's words (such as an `nWords` a writer
-or a host keeps) follows the same rule. Readers, the app and page generators must count words in the stored
-line exactly like this:
+`firstWord` in an anchor (`DafRunSource.firstWord`) is the ordinal, from 0, of the word that the run's first letter
+belongs to among the words of the stored Otzaria line of `srcs[srcIndex]`. With two or three numbers, the words a
+run covers are that word and one more for each later word in the run's `text`. With four numbers they are the
+`nSource` words from `firstWord` on, whatever the number of words in the `text`. The words of a run's `text` (`n`,
+`nText`, or a count that a host keeps) are counted by step 4 below. Readers, the app and page generators must
+count words in the stored line exactly like this:
 
 1. Start from the line as stored (HTML).
 2. Remove every tag without putting anything in its place, so `בערבין</b>.` stays one word. The block tags
@@ -181,18 +358,39 @@ line exactly like this:
 Everything else belongs to words. The maqaf (U+05BE) is not white space, so `על־ידי` is one word. Nikud and
 cantillation marks are letters of their word and change nothing. A punctuation token standing alone between
 spaces, such as `–` or `—`, is a word. Runs with the `mk` flag are reference marks added by the layout. They
-have no `src`, cover no source words and are not counted.
+have no source words: their anchor is absent or `null`, they are not counted, and they can have a target.
 
-The tokenizer of the existing generator (`_tokens_from_html` in `tzurat/otzaria.py` of Otzaria/tzurat-hadaf)
-splits at every tag, so `בערבין</b>.` gives two tokens there and one word here. A writer of `src` anchors must
-not use that tokenizer as it is: its ordinals drift from this count after every tag inside a word.
+A tokenizer that splits at every tag gives two tokens for `בערבין</b>.`, which is one word here. A writer of
+anchors must not use such a tokenizer as it is: its ordinals drift from this count after every tag inside a word.
 
 ## Compatibility rules
 
-- A new optional key or a new class token does not change the version. Readers ignore what they do not know.
+- A new optional key, class token, flag or anchor form does not change the version (`v` in the page, `version` in
+  `meta`). Readers ignore what they do not know, so an older reader can draw such a page differently from what
+  was intended, or refuse it when an element takes its `c` from a style. It does not say that something is
+  missing. A host must therefore check the required renderer before it shows a page.
+- A program that writes or imports pages should refuse keys, flags and class tokens that are not in this document,
+  so that a mistake is not ignored silently.
 - Changing the meaning or the unit of an existing key, or a new required key, raises `version`.
 - The sample pages in `test/fixtures/` are the reference for readers.
 
+### Required renderer
+
+The page does not name the renderer it needs. Whoever publishes pages records the oldest version that draws them
+as intended, and the host compares it with its own (`dafRendererSupports` in the Flutter package). Renderer 0.11.0
+is needed by a page with any of these:
+
+| in the page | when |
+|---|---|
+| an anchor of four numbers | present |
+| a run target | present |
+| the flags `square`, `title`, `hang` | on any run |
+| `natural` | `true` |
+| `gaps`, `rows` | present and not empty |
+| the class `rule` | present |
+| `faces`, `styles` | present and not empty |
+
+The versions that other keys need: a non-null `track` on an element needs 0.9.0, and diagrams (`v:2`) need 0.8.0.
 
 ## Version 2 diagrams
 

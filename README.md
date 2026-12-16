@@ -17,8 +17,10 @@ page (lines, headings, the header) with their runs of text. The display program 
 own fonts and redoes only the font-dependent decisions (squeeze, justification, loose margin lines,
 heading fit).
 
-This package reads version 1 only. It refuses a database whose `meta.version` (or a page whose `v`)
-is anything else, and ignores keys and class tokens it does not know, as the format requires.
+This package reads database version 1 and page versions 1 and 2 (2: a page with diagrams). It refuses a
+database whose `meta.version`, or a page whose `v`, is anything else. It ignores keys, flags and class tokens it
+does not know, as the format requires, so a host should check the renderer version an edition needs
+(`dafRendererSupports`, under Versions below) before it shows its pages.
 
 ## Fonts
 
@@ -107,6 +109,14 @@ An element may carry its own `fonts` of the same shape (for example `{"rashi": "
 smaller): its roles replace the page's for that element only (`DafStyle.fontsFor(page, element)`), with the same
 fallback, and `missingFaces` reports its missing names too. The element is measured and drawn with them.
 
+A page can also define its own names in the page key `faces` (`DafPage.faces`, since 0.11.0): each is a
+`DafPageFace` with the name of a font the host has (`font`), and optionally its whole size adjustment (`size`,
+0.5–2) and OpenType `features`. A name in `fonts` is looked up there first, and then in `DafStyle.faces`. The
+page's `size` replaces the `sizeAdjust` of the host's `DafFace` and is not multiplied by it, and the baseline
+follows it; without `size` the host's value stays. So the host registers each font file once, under one name, and
+pages use it at any size.
+A `DafFace` can have `features` of its own; a page's `features` are added to them and replace the same tags.
+
 ## Usage
 
 ```dart
@@ -163,7 +173,7 @@ prepared.dispose();
 
 ## API
 
-**Model** (`DafPage`, `DafElement`, `DafRun`, `DafRunSource`)
+**Model** (`DafPage`, `DafPageFace`, `DafElement`, `DafRun`, `DafRunSource`, `DafTextSource`)
 - `DafPage.fromJson(map)` / `DafPage.fromJsonBytes(bytes)`: pure parsers, usable in any isolate.
 - `DafPage.toJson()` writes that JSON back. `DafPage.copyWith`, `DafElement.copyWith` and `DafRun.copyWith`
   replace the fields given and keep all others (including ones added in later versions); a host that changes
@@ -174,7 +184,24 @@ prepared.dispose();
   `DafFormatException` for malformed data.
 - `DafElement` keeps every key of the format (`classes` in order, `right`, `left`, `top`, `width`,
   `height`, `fontSize`, `borderWidth`, `textAlign`, `justifyContent`, `dataW`, `dataF`, `ink`,
-  `short`, `runs`); `text` is the concatenation of its runs.
+  `short`, `runs`); `text` is the concatenation of its runs. Since 0.11.0: `natural` (letters at their natural
+  width), `gaps` (the only spaces that widen when justified), `rows` and `pitch` (the rows of a heading) and `isRule` (a
+  separator line). `gaps` and `rows` are offsets into `text`: a host that replaces the runs with text of other
+  lengths must replace them too.
+- `DafPage.faces`: the page's own font names (`DafPageFace`: `font`, `size`, `features`; see Fonts). The page's
+  table of `styles` is resolved when it is read: each element has its final values, and `toJson()` writes them on
+  the elements, so a page with `styles` comes back equivalent but not byte for byte the same.
+- `DafRun.source` is the run's anchor (`DafRunSource`: `sourceIndex`, `firstWord`, `sourceWords`, `textWords`).
+  `sourceWords` is the number of source words it stands for, or null when the anchor does not give it. `textWords`
+  is the number of words printed, set only when the print differs from the source (an anchor of four numbers);
+  `differs` is then true, also when the two counts are equal. `sourceWords` 0 is an insertion before the word
+  `firstWord`.
+- `DafRun.unsourced`: the page says explicitly (`null`) that the run was reviewed and has no official source. It is
+  false for a run that was not classified; `source` is null in both.
+- `DafRun.target`: index into `DafPage.sourceDetails` of the text the run refers to, or null. The `title` and
+  `ref` of that `DafTextSource` identify the line; `lineIndex` is a hint. A target is not a source:
+  `rangesForSource`, `sourcesForRange` and `selectedSources` do not see it. `DafRun.anchored` builds a run with
+  any of these fields.
 
 **Database** (`DafDatabase`)
 - `DafDatabase.open(path, {decompressor})`: read-only; checks `meta.format == 'tzurat-hadaf-page'`,
@@ -205,10 +232,12 @@ prepared.dispose();
   This changes only the budget of the existing justification path; a non-null value requires renderer 0.9.0.
 - `DafLayout.squeezedLines`: the lines squeezed below `kDafSqueezeFloor` (0.92) of their usual width
   (`DafSqueezedLine`: element, scaleX, squeeze), for finding line breaks in the data that need fixing.
-  The floor does not limit the squeeze: a line always stays inside its target width.
+  The floor does not limit the squeeze: a line always stays inside its target width, unless it is `natural`.
+- `DafLayout.overflowLines`: the `natural` lines and headings that are wider than their place. They are drawn at
+  their full width, not squeezed, so a check of the pages can find them here.
 - `DafPreparedPage.fromLayout(layout)` / `DafPreparedPage.prepare(page, {style, layoutWidth})`:
-  one `ui.Paragraph` per element. Must run on the UI isolate; do it outside the frame (the cache
-  does). Call `dispose()` when done.
+  one `ui.Paragraph` per element, or one per row of a heading with `rows`, and one more per reference mark. Must
+  run on the UI isolate; do it outside the frame (the cache does). Call `dispose()` when done.
 - Pages are laid out at `layoutWidth` (default `kDafLayoutWidth` = 1000 logical px) and drawn
   scaled to the widget's size.
 - `DafPageView(page: prepared, {viewport, scaleSnapshot, semanticsLabel, semanticsIncludeText, decorations})`: a leaf
@@ -271,10 +300,12 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 
 **Hit testing** (page coordinates = logical px at `layoutWidth`)
 - `hitTest(point, {stream, nearest})` returns `DafHit(element, run, offset, runOffset, isMark, runText, runSource,
-  source, sourceWord, isOverText)`, or null when the point is neither in an element's box nor on one of its
+  source, sourceWord, sourceWordEnd, target, isOverText)`, or null when the point is neither in an element's box nor on one of its
   glyphs or raised marks. `offset` is a UTF-16 offset into
   `DafElement.text`. `source` is the run's `DafTextSource` (from `srcs`), `sourceWord` the word at the point in
-  that source (`DafRunSource.firstWord` plus the words of the run before it), `isMark` and `runText` tell a
+  that source (`DafRunSource.firstWord` plus the words of the run before it) and `sourceWordEnd` the word after
+  it; on a run that differs from its source the two are the run's whole source range, and they are equal on an
+  insertion. `target` is the `DafTextSource` the run refers to, or null (open it on a tap). `isMark` and `runText` tell a
   reference mark and its letter (make it tappable), and `isOverText` is true only on a character's box, not on
   the empty room of a short or centered line's box (show a text cursor only then). A raised mark under the
   point wins, then an element with a glyph under the point, over one whose box merely contains it; a glyph
@@ -297,8 +328,22 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
   of the source book, optionally words [wordStart, wordEnd)) is on the page. `sourcesForRange(range)`: the
   other way, `DafSourceRange(source, sourceIndex, wordStart, wordEnd)` per source. Words are counted per run
   from `DafRunSource.firstWord` (the word its first letter belongs to), one more per later word of the run.
+  A run that differs from its source (`DafRunSource.differs`) has no word-to-word correspondence, so it counts as
+  a whole:
+  - `sourcesForRange`: a range that touches any of it covers its whole source range. On an insertion
+    (`sourceWords` 0) the result is an empty `DafSourceRange` at its place (`wordStart == wordEnd`), so the source
+    line is still known.
+  - `rangesForSource`: when any of its source words is asked for, the whole run is in the result. An insertion is
+    in it only when the asked words include both its neighbours (the word before it and the word after it), or
+    when no word range is given. So to highlight a whole source line with the insertions at its ends, leave out
+    `wordStart` and `wordEnd`.
+  - `DafSourceSpan.wholeWords` (in `DafTextFragment.sources`): the number of source words such a run stands for; null
+    for a run that matches its source word by word.
+
   An empty range is a caret on the character at its offset (at the end of a line, on its last character, as
   the hit test answers there).
+- `targetsForRange(range)`: the texts that the runs in the range refer to (`DafRun.target`), each once, in order;
+  it sees reference marks and runs without a source.
 - `rangesBetween(start, end)`: the ranges between two positions of a stream, in stream order.
 
 **Selection** (`DafSelectionController`)
@@ -337,7 +382,7 @@ a `MaterialApp` sets to the theme's text cursor color (its primary color unless
 `textSelectionTheme.cursorColor` is set). A nested `Theme` or `TextSelectionTheme` passes on its cursor color
 only when it sets one: a nested `Theme` that changes only `colorScheme.primary` does not recolor the handles.
 
-**Versions**: `kDafRendererVersion` (the package version, '0.10.0'), `kDafMaxPageFormatVersion` (the highest page
+**Versions**: `kDafRendererVersion` (the package version, '0.11.0'), `kDafMaxPageFormatVersion` (the highest page
 `v` it reads, 2) and `dafRendererSupports(minimum)`: an edition whose recipe needs a newer renderer
 (`dafRendererSupports(edition.minRenderer) == false`) can be refused before its pages are drawn differently.
 
@@ -359,12 +404,16 @@ draw it into `dst` (a translation and a uniform scale of `dst.width / layoutWidt
 2. `diagrams`: `DafExportDiagram.mask` (1 bit per pixel, MSB first, rows byte-aligned, 1 = ink, which a PDF
    image mask takes as it is; `alphaMask()` gives 8-bit alpha) scaled into `rect`, in ink; `altText` is the
    alternative text for the PDF's tags.
-3. `lines`: one `DafExportLine` per drawn element. A line is one paragraph drawn at `origin` relative to
+3. `rules`: the separator lines (elements with the class `rule`), each a rectangle to fill in ink.
+4. `lines`: one `DafExportLine` per drawn element, or one per row of a heading with `rows` (the same `element`,
+   numbered by `row`, each with its part of the runs). A line is one paragraph drawn at `origin` relative to
    `(anchorRight, 0)` and scaled horizontally by `scaleX` around `anchorRight` (`toPage` maps a point of the
    paragraph). Its `runs` (one per `DafElement.runs` entry) give the text drawn, the font role, the resolved
    `fontFamily` (and `fontFamilyFallback`), `fontWeight`/`bold`, the `fontSize` drawn (after the run's own
    size, `rashiEm` and the font's size adjustment; `emSize` before the adjustment), the `letterSpacing` after
-   tracked letters and the `wordSpacing` after spaces (px before `scaleX`), `isMark` and the run's
+   tracked letters and the `wordSpacing` after spaces (px before `scaleX`; when the line's `gaps` is not empty, only
+   after the spaces at those offsets), the `fontFeatures` to shape it with
+   (from the page's `faces`), `isMark` and the run's
    `baseline` (a mark's is raised).
 
 Each run has `clusters` (one box per grapheme cluster, a letter with its marks) and `words` (one per word), as

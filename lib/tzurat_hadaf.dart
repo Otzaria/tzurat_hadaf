@@ -13,6 +13,7 @@ export 'src/database.dart'
     show DafDatabase, DafDecompressor, DafPageRef, DafTract, decodePageBlob, kDafFormatName;
 export 'src/engine.dart'
     show
+        DafOverflowLine,
         DafSqueezedLine,
         clearMeasureCaches,
         kDafMaxElementTrack,
@@ -26,6 +27,7 @@ export 'src/layout_export.dart'
         DafExportDiagram,
         DafExportFrame,
         DafExportLine,
+        DafExportRule,
         DafExportRun,
         DafFrameCircle,
         DafFramePath,
@@ -40,12 +42,14 @@ export 'src/model.dart'
         DafElement,
         DafFormatException,
         DafPage,
+        DafPageFace,
         DafRun,
         DafRunSource,
         DafTextSource,
         DafVersionException,
         kDafFormatVersion,
-        kDafDiagramFormatVersion;
+        kDafDiagramFormatVersion,
+        kDafTitlePitch;
 export 'src/page_cache.dart' show DafPageCache, DafPageLoader, DafTaskRunner;
 export 'src/page_view.dart' show DafPageView, DafScaleSnapshot, DafViewport, RenderDafPage;
 export 'src/prepared_page.dart'

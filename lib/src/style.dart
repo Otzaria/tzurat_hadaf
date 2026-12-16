@@ -1,4 +1,4 @@
-import 'dart:ui' show Color;
+import 'dart:ui' show Color, FontFeature;
 
 import 'package:flutter/foundation.dart';
 
@@ -39,6 +39,9 @@ class DafFonts {
     this.titleBaseline = 0.758333,
     this.rashiSizeAdjust = 1.0,
     this.titleSizeAdjust = 1.0,
+    this.squareFeatures = const [],
+    this.rashiFeatures = const [],
+    this.titleFeatures = const [],
   });
 
   /// Family of the square font; needs weights 400 and 700.
@@ -59,6 +62,9 @@ class DafFonts {
   /// (including the font's size adjustment).
   final double squareBaseline, rashiBaseline, titleBaseline;
 
+  /// OpenType features the role's text is measured and drawn with.
+  final List<FontFeature> squareFeatures, rashiFeatures, titleFeatures;
+
   String family(DafFontRole r) => switch (r) {
     DafFontRole.square => square,
     DafFontRole.rashi => rashi,
@@ -77,15 +83,32 @@ class DafFonts {
     DafFontRole.title => titleSizeAdjust,
   };
 
-  /// These fonts with [face] in [role]: its family, baseline and size adjustment.
+  List<FontFeature> features(DafFontRole r) => switch (r) {
+    DafFontRole.square => squareFeatures,
+    DafFontRole.rashi => rashiFeatures,
+    DafFontRole.title => titleFeatures,
+  };
+
+  /// These fonts with [face] in [role]: its family, baseline, size adjustment and features.
   DafFonts withFace(DafFontRole role, DafFace face) => switch (role) {
     DafFontRole.square => copyWith(
       square: face.family,
       squareBaseline: face.baseline,
       squareSizeAdjust: face.sizeAdjust,
+      squareFeatures: face.features,
     ),
-    DafFontRole.rashi => copyWith(rashi: face.family, rashiBaseline: face.baseline, rashiSizeAdjust: face.sizeAdjust),
-    DafFontRole.title => copyWith(title: face.family, titleBaseline: face.baseline, titleSizeAdjust: face.sizeAdjust),
+    DafFontRole.rashi => copyWith(
+      rashi: face.family,
+      rashiBaseline: face.baseline,
+      rashiSizeAdjust: face.sizeAdjust,
+      rashiFeatures: face.features,
+    ),
+    DafFontRole.title => copyWith(
+      title: face.family,
+      titleBaseline: face.baseline,
+      titleSizeAdjust: face.sizeAdjust,
+      titleFeatures: face.features,
+    ),
   };
 
   DafFonts copyWith({
@@ -99,6 +122,9 @@ class DafFonts {
     double? titleBaseline,
     double? rashiSizeAdjust,
     double? titleSizeAdjust,
+    List<FontFeature>? squareFeatures,
+    List<FontFeature>? rashiFeatures,
+    List<FontFeature>? titleFeatures,
   }) => DafFonts(
     square: square ?? this.square,
     rashi: rashi ?? this.rashi,
@@ -110,6 +136,9 @@ class DafFonts {
     titleBaseline: titleBaseline ?? this.titleBaseline,
     rashiSizeAdjust: rashiSizeAdjust ?? this.rashiSizeAdjust,
     titleSizeAdjust: titleSizeAdjust ?? this.titleSizeAdjust,
+    squareFeatures: squareFeatures ?? this.squareFeatures,
+    rashiFeatures: rashiFeatures ?? this.rashiFeatures,
+    titleFeatures: titleFeatures ?? this.titleFeatures,
   );
 
   /// These fonts with baselines derived from the given metrics, each with its role's
@@ -148,7 +177,10 @@ class DafFonts {
       other.rashiBaseline == rashiBaseline &&
       other.titleBaseline == titleBaseline &&
       other.rashiSizeAdjust == rashiSizeAdjust &&
-      other.titleSizeAdjust == titleSizeAdjust;
+      other.titleSizeAdjust == titleSizeAdjust &&
+      listEquals(other.squareFeatures, squareFeatures) &&
+      listEquals(other.rashiFeatures, rashiFeatures) &&
+      listEquals(other.titleFeatures, titleFeatures);
 
   @override
   int get hashCode => Object.hash(
@@ -162,6 +194,9 @@ class DafFonts {
     titleBaseline,
     rashiSizeAdjust,
     titleSizeAdjust,
+    Object.hashAll(squareFeatures),
+    Object.hashAll(rashiFeatures),
+    Object.hashAll(titleFeatures),
   );
 }
 
@@ -171,13 +206,19 @@ class DafFonts {
 /// included; [DafFace.fromMetrics] derives it from the font file.
 @immutable
 class DafFace {
-  const DafFace(this.family, {required this.baseline, this.sizeAdjust = 1.0});
+  const DafFace(this.family, {required this.baseline, this.sizeAdjust = 1.0, this.features = const []});
 
   /// The face of the registered [family] with the baseline of [metrics].
-  factory DafFace.fromMetrics(String family, DafFontMetrics metrics, {double sizeAdjust = 1.0}) => DafFace(
+  factory DafFace.fromMetrics(
+    String family,
+    DafFontMetrics metrics, {
+    double sizeAdjust = 1.0,
+    List<FontFeature> features = const [],
+  }) => DafFace(
     family,
     baseline: metrics.baseline(sizeAdjust: sizeAdjust),
     sizeAdjust: sizeAdjust,
+    features: features,
   );
 
   /// The registered family; for the square role it needs weights 400 and 700.
@@ -187,12 +228,38 @@ class DafFace {
   /// CSS `size-adjust` of the font.
   final double sizeAdjust;
 
-  @override
-  bool operator ==(Object other) =>
-      other is DafFace && other.family == family && other.baseline == baseline && other.sizeAdjust == sizeAdjust;
+  /// OpenType features the font is used with.
+  final List<FontFeature> features;
+
+  /// This font as a page's [face] uses it: the page's size replaces [sizeAdjust], with the baseline moved to
+  /// it, and the page's features replace the same tags of [features].
+  DafFace _forPage(DafPageFace face) {
+    final size = face.size ?? sizeAdjust;
+    return DafFace(
+      family,
+      // the baseline is (1 + (ascent - descent) * size) / 2, so its distance from 0.5 scales with the size
+      baseline: size == sizeAdjust ? baseline : 0.5 + (baseline - 0.5) * size / sizeAdjust,
+      sizeAdjust: size,
+      features: face.features.isEmpty
+          ? features
+          : List.unmodifiable([
+              for (final f in features)
+                if (!face.features.containsKey(f.feature)) f,
+              for (final MapEntry(:key, :value) in face.features.entries) FontFeature(key, value),
+            ]),
+    );
+  }
 
   @override
-  int get hashCode => Object.hash(family, baseline, sizeAdjust);
+  bool operator ==(Object other) =>
+      other is DafFace &&
+      other.family == family &&
+      other.baseline == baseline &&
+      other.sizeAdjust == sizeAdjust &&
+      listEquals(other.features, features);
+
+  @override
+  int get hashCode => Object.hash(family, baseline, sizeAdjust, Object.hashAll(features));
 }
 
 /// How a page looks: fonts and colors. Use a dark [paper] and light [ink] for dark mode;
@@ -212,9 +279,9 @@ class DafStyle {
 
   final DafFonts fonts;
 
-  /// The fonts the host has, by the name a page's `fonts` uses ([DafPage.fonts]). A page that names one
-  /// of them for a role is drawn with it; a role the page does not name, or names with a font missing
-  /// here, uses [fonts].
+  /// The fonts the host has, by the name a page's `fonts` ([DafPage.fonts]) or `faces` ([DafPageFace.font])
+  /// uses. A page that names one of them for a role is drawn with it; a role the page does not name, or names
+  /// with a font missing here, uses [fonts].
   final Map<String, DafFace> faces;
 
   final Color paper;
@@ -224,33 +291,38 @@ class DafStyle {
   final bool showPageBorder;
 
   /// The fonts [page] is drawn with: [fonts], with each role the page names in `fonts` replaced by
-  /// that face of [faces] when the host has it. A page without `fonts` gets [fonts] itself.
+  /// that face of [faces] when the host has it. A name is looked up first in the page's own
+  /// [DafPage.faces], whose font, size and features then apply. A page without `fonts` gets [fonts] itself.
   ///
   /// With [element], the element's own `fonts` ([DafElement.fonts]) then replace the page's, role by role,
   /// under the same rule; an element without `fonts` gets the page's fonts.
   DafFonts fontsFor(DafPage page, [DafElement? element]) {
     var result = fonts;
     for (final role in DafFontRole.values) {
-      final face = faces[page.fonts[role.name]];
+      final face = _face(page, page.fonts[role.name]);
       if (face != null) result = result.withFace(role, face);
     }
     if (element == null) return result;
     for (final role in DafFontRole.values) {
-      final face = faces[element.fonts[role.name]];
+      final face = _face(page, element.fonts[role.name]);
       if (face != null) result = result.withFace(role, face);
     }
     return result;
   }
 
-  /// The font names [page] and its elements ask for that [faces] does not have. Those roles are drawn
-  /// with the page's or the host's fonts, so the lines may not keep their measured widths; a host can
-  /// decline such a page instead.
+  /// The host's face for [name] in [page], or null when the host lacks the font.
+  DafFace? _face(DafPage page, String? name) {
+    final own = page.faces[name];
+    return own == null ? faces[name] : faces[own.font]?._forPage(own);
+  }
+
+  /// The font names [page] and its elements ask for, directly or through the page's `faces`
+  /// ([DafPageFace.font]), that [faces] does not have. Those roles are drawn with the page's or the host's
+  /// fonts, so the lines may not keep their measured widths; a host can decline such a page instead.
   Set<String> missingFaces(DafPage page) => {
-    for (final name in page.fonts.values)
-      if (!faces.containsKey(name)) name,
-    for (final element in page.elements)
-      for (final name in element.fonts.values)
-        if (!faces.containsKey(name)) name,
+    for (final names in [page.fonts.values, for (final element in page.elements) element.fonts.values])
+      for (final name in names)
+        if (page.faces[name]?.font ?? name case final font when !faces.containsKey(font)) font,
   };
 
   DafStyle copyWith({DafFonts? fonts, Map<String, DafFace>? faces, Color? paper, Color? ink, bool? showPageBorder}) =>
