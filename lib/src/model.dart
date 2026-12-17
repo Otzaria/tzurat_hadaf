@@ -314,8 +314,8 @@ class DafElement {
   }
 
   /// The element's text: all runs concatenated. Character offsets in the hit-test API
-  /// are UTF-16 offsets into this string.
-  String get text => runs.map((r) => r.text).join();
+  /// are UTF-16 offsets into this string. Computed once: replace runs with [copyWith], not in place.
+  late final String text = runs.map((r) => r.text).join();
 
   /// A copy with the given fields replaced, for hosts that transform the text (e.g. replace [runs]) and
   /// keep everything else, including fields added later. A field cannot be cleared to null this way.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'decoration.dart';
@@ -50,99 +51,145 @@ class DafSelectablePage extends StatelessWidget {
   static const _fallbackColor = Color(0xFF1A73E8);
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: selection,
-    builder: (context, _) => LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = constraints.maxWidth / page.layoutWidth;
-        final rects = <Rect>[];
-        for (final entry in selection.ranges(index).entries) {
-          for (final r in page.boxesForRange(entry.key, entry.value.$1, entry.value.$2)) {
-            rects.add(Rect.fromLTRB(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale));
-          }
-        }
-        final color = this.color ?? DefaultSelectionStyle.of(context).cursorColor ?? _fallbackColor;
-        Widget? handle(DafTextPosition? pos, bool anchor) {
-          // a whole-page selection spans every stream: there is no single end to drag
-          if (pos == null ||
-              pos.page != index ||
-              !selection.hasSelection ||
-              onHandleDrag == null ||
-              selection.selectedPage != null) {
-            return null;
-          }
-          final ends = selection.ordered;
-          final isStart = ends != null && identical(pos, ends.$1);
-          final r = page.caretRect(
-            pos.element,
-            pos.offset,
-            affinity: isStart ? TextAffinity.downstream : TextAffinity.upstream,
-          );
-          if (r == null) return null;
-          final x = r.left * scale;
-          return Positioned(
-            left: x - 12 / screenScale,
-            top: r.bottom * scale - 2 / screenScale,
-            child: Semantics(
-              label: anchor ? anchorHandleLabel : extentHandleLabel,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanUpdate: (d) => onHandleDrag!(d.globalPosition, anchor),
-                onPanEnd: (_) => onHandleEnd?.call(),
-                child: SizedBox(
-                  width: 24 / screenScale,
-                  height: 28 / screenScale,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: Container(
-                      width: 12 / screenScale,
-                      height: 16 / screenScale,
-                      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
-                    ),
-                  ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = constraints.maxWidth / page.layoutWidth;
+      final color = this.color ?? DefaultSelectionStyle.of(context).cursorColor ?? _fallbackColor;
+      // only the selection layer and the handles follow the selection; the page is not rebuilt
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          DafPageView(
+            page: page,
+            viewport: viewport,
+            semanticsLabel: semanticsLabel,
+            semanticsIncludeText: true,
+            decorations: decorations,
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: _SelectionLayer(page, index, selection, scale, color.withValues(alpha: color.a * .28)),
+            ),
+          ),
+          if (onHandleDrag != null)
+            Positioned.fill(
+              child: ListenableBuilder(
+                listenable: selection,
+                builder: (context, _) => Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ?_handle(selection.anchor, true, scale, color),
+                    ?_handle(selection.extent, false, scale, color),
+                  ],
                 ),
               ),
             ),
-          );
-        }
+        ],
+      );
+    },
+  );
 
-        final a = handle(selection.anchor, true), b = handle(selection.extent, false);
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            DafPageView(
-              page: page,
-              viewport: viewport,
-              semanticsLabel: semanticsLabel,
-              semanticsIncludeText: true,
-              decorations: decorations,
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(painter: _SelectionPainter(rects, color.withValues(alpha: color.a * .28))),
+  Widget? _handle(DafTextPosition? pos, bool anchor, double scale, Color color) {
+    // a whole-page selection spans every stream: there is no single end to drag
+    if (pos == null ||
+        pos.page != index ||
+        !selection.hasSelection ||
+        onHandleDrag == null ||
+        selection.selectedPage != null) {
+      return null;
+    }
+    final ends = selection.ordered;
+    final isStart = ends != null && identical(pos, ends.$1);
+    final r = page.caretRect(
+      pos.element,
+      pos.offset,
+      affinity: isStart ? TextAffinity.downstream : TextAffinity.upstream,
+    );
+    if (r == null) return null;
+    final x = r.left * scale;
+    return Positioned(
+      left: x - 12 / screenScale,
+      top: r.bottom * scale - 2 / screenScale,
+      child: Semantics(
+        label: anchor ? anchorHandleLabel : extentHandleLabel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: (d) => onHandleDrag!(d.globalPosition, anchor),
+          onPanEnd: (_) => onHandleEnd?.call(),
+          child: SizedBox(
+            width: 24 / screenScale,
+            height: 28 / screenScale,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Container(
+                width: 12 / screenScale,
+                height: 16 / screenScale,
+                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
               ),
             ),
-            ?a,
-            ?b,
-          ],
-        );
-      },
-    ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The selection's boxes on one page. Rebuilt on every selection change; the boxes of a range are
+/// measured once per prepared page, so a drag measures only the line whose range changed.
+class _SelectionLayer extends StatefulWidget {
+  const _SelectionLayer(this.page, this.index, this.selection, this.scale, this.color);
+  final DafPreparedPage page;
+  final int index;
+  final DafSelectionController selection;
+  final double scale;
+  final Color color;
+
+  @override
+  State<_SelectionLayer> createState() => _SelectionLayerState();
+}
+
+class _SelectionLayerState extends State<_SelectionLayer> {
+  DafPreparedPage? _page;
+  final _boxes = <(int, int, int), List<Rect>>{};
+
+  List<Rect> _boxesFor(int element, int start, int end) {
+    if (!identical(_page, widget.page)) {
+      _page = widget.page;
+      _boxes.clear();
+    }
+    if (_boxes.length > 512) _boxes.clear();
+    return _boxes.putIfAbsent((element, start, end), () => widget.page.boxesForRange(element, start, end));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.selection,
+    builder: (context, _) {
+      final ranges = widget.selection.ranges(widget.index);
+      final rects = [for (final MapEntry(key: e, value: (a, b)) in ranges.entries) ..._boxesFor(e, a, b)];
+      return CustomPaint(painter: _SelectionPainter(rects, widget.scale, widget.color));
+    },
   );
 }
 
 class _SelectionPainter extends CustomPainter {
-  _SelectionPainter(this.rects, this.color);
+  _SelectionPainter(this.rects, this.scale, this.color);
+
+  /// Page coordinates.
   final List<Rect> rects;
+  final double scale;
   final Color color;
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (rects.isEmpty) return;
     final paint = Paint()..color = color;
     for (final r in rects) {
-      canvas.drawRect(r, paint);
+      canvas.drawRect(Rect.fromLTRB(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_SelectionPainter old) => true;
+  bool shouldRepaint(_SelectionPainter old) =>
+      old.scale != scale || old.color != color || !listEquals(old.rects, rects);
 }

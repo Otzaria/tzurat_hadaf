@@ -21,10 +21,27 @@ class DafTextPosition implements Comparable<DafTextPosition> {
 }
 
 class DafTextFragment {
-  const DafTextFragment(this.element, this.text, this.stream, this.order, this.sources);
+  const DafTextFragment(this.element, this.text, this.stream, this.order, this.sources, {this.marks = const []});
   final int element, order;
   final String text, stream;
   final List<DafSourceSpan> sources;
+
+  /// The reference marks (`mk` runs) of [text]: `[start, end)` each, in order.
+  final List<(int, int)> marks;
+
+  /// [text] from [start] to [end] without its reference marks; a stretch that is only marks stays as it is.
+  String textWithoutMarks(int start, int end) {
+    if (marks.isEmpty) return text.substring(start, end);
+    final out = StringBuffer();
+    var at = start;
+    for (final (a, b) in marks) {
+      if (b <= at || a >= end) continue;
+      if (a > at) out.write(text.substring(at, a));
+      at = math.max(at, math.min(b, end));
+    }
+    if (at < end) out.write(text.substring(at, end));
+    return out.isEmpty ? text.substring(start, end) : out.toString();
+  }
 }
 
 /// A run with a source in a fragment: [start, end) in the fragment's text, its source and first word.
@@ -126,7 +143,7 @@ class DafSourceRange {
 
 /// Small text-only index. It never retains paragraphs or pictures.
 class DafTextIndex {
-  DafTextIndex(DafPage page) {
+  DafTextIndex(this.page) {
     for (var i = 0; i < page.elements.length; i++) {
       final el = page.elements[i];
       final stream = streamFor(page, el);
@@ -156,7 +173,14 @@ class DafTextIndex {
         }
         offset += run.text.length;
       }
-      final f = DafTextFragment(i, el.text, stream, el.streamOrder ?? (el.isHeader ? -1 : i), spans);
+      final f = DafTextFragment(
+        i,
+        el.text,
+        stream,
+        el.streamOrder ?? (el.isHeader ? -1 : i),
+        spans,
+        marks: List.unmodifiable(_marks[i] ?? const <(int, int)>[]),
+      );
       fragments[i] = f;
       streams.putIfAbsent(stream, () => []).add(f);
     }
@@ -167,6 +191,9 @@ class DafTextIndex {
       });
     }
   }
+
+  /// The page the index was built from.
+  final DafPage page;
   final fragments = <int, DafTextFragment>{};
   final streams = <String, List<DafTextFragment>>{};
 
@@ -490,7 +517,9 @@ class DafSelectionController extends ChangeNotifier {
   /// The text index of a registered page, or null.
   DafTextIndex? indexOf(int page) => _indices[page];
 
+  /// Indexes [data] as page [page]. Registering the same [DafPage] again (e.g. on every build) does nothing.
   void register(int page, DafPage data) {
+    if (identical(_indices[page]?.page, data)) return;
     _indices[page] = DafTextIndex(data);
     _trim(page);
   }
@@ -641,14 +670,14 @@ class DafSelectionController extends ChangeNotifier {
     return [out];
   }
 
-  String? _text(_Sel s, DafTextIndex? Function(int page) indexOf) {
+  String? _text(_Sel s, DafTextIndex? Function(int page) indexOf, bool includeMarks) {
     final groups = _pieces(s, indexOf);
     if (groups == null) return null;
     return [
       for (final g in groups)
         [
           for (final (f, lo, hi) in g)
-            if (hi > lo) f.text.substring(lo, hi),
+            if (hi > lo) includeMarks ? f.text.substring(lo, hi) : f.textWithoutMarks(lo, hi),
         ].join(' ').replaceAll(RegExp(r'\s+'), ' ').trim(),
     ].where((t) => t.isNotEmpty).join('\n');
   }
@@ -688,13 +717,13 @@ class DafSelectionController extends ChangeNotifier {
     return core(s, (p) => loaded[p])!;
   }
 
-  /// The selected text: its lines joined by spaces, a page selection's streams on lines of their own.
-  /// Loads the pages it needs; the answer is for the selection at the call.
-  Future<String> selectedText() => _loaded(_text);
+  /// The selected text (lines joined by spaces, a page selection's streams on lines of their own), without
+  /// reference marks unless [includeMarks]. Loads the pages it needs; answers for the selection at the call.
+  Future<String> selectedText({bool includeMarks = false}) => _loaded((s, i) => _text(s, i, includeMarks));
 
   /// [selectedText] from the registered pages only, without loading: null when a page of the selection is
   /// not registered.
-  String? selectedTextNow() => _text(_sel, indexOf);
+  String? selectedTextNow({bool includeMarks = false}) => _text(_sel, indexOf, includeMarks);
 
   /// Exact source segments touched by the selection (or the clicked caret).
   /// Loading errors are propagated; callers must not silently use partial scope. The answer is for the
