@@ -244,9 +244,9 @@ prepared.dispose();
   render object; takes the available width (and fits into a bounded height), paints paper, frame and
   text. It is a repaint boundary and stays sharp under transforms.
 - Accessibility: with `semanticsLabel` (e.g. the tractate and page) the page view is one semantics node
-  with that label (right-to-left); `semanticsIncludeText: true` adds the page text as its value, one
-  line per element in the page data's order (`DafPreparedPage.semanticsText`). Without either it adds
-  no semantics, as before.
+  with that label (right-to-left); `semanticsIncludeText: true` adds a child node per selection stream
+  (the gemara, each commentary, each margin note) and per diagram, over its lines' boxes, in the page
+  data's order (`DafPreparedPage.semanticsBlocks`). Without either it adds no semantics, as before.
 - `DafPreparedPage.prepareDrawing()` / `recordSome(budgetMicros)`: records the text as a few pictures
   (48 lines each) ahead of the frame, so painting the page replays them. Recording text is the
   expensive part of a paint under Impeller (2.4–3.6 ms per flip frame on the test machine, against
@@ -276,8 +276,11 @@ prepared.dispose();
   `showsSnapshot`, `DafViewport.scaleChangeCount`.
 
 **Prefetch** (`DafPageCache`)
-- `DafPageCache(length:, loader:, style:, layoutWidth:, radius:, maxPages:, sliceMicros:, recordDrawing:,
-  taskRunner:)` or `.forDatabase(db, refs, ...)`.
+- `DafPageCache(length:, loader:, style:, layoutWidth:, radius:, maxPages:, sliceMicros:, urgentSliceMicros:,
+  recordDrawing:, taskRunner:)` or `.forDatabase(db, refs, ...)`.
+- The current page (and any page asked for with `get`) is prepared first, in slices of at most
+  `urgentSliceMicros` (8 ms) run back to back, so a frame can run between two of them; the neighbours wait
+  until it is ready.
 - `focus(i)`: prepares `i` now and its neighbours (nearest first, forward before backward) in the
   background: load off the UI isolate, then decide, build and (under Impeller, or `recordDrawing: true`)
   record, in slices of at most `sliceMicros` (4 ms). A frame that is already scheduled (the flip
@@ -287,9 +290,11 @@ prepared.dispose();
   progress while animations run and never spin; the cache no longer uses `scheduleTask(Priority.idle)`,
   which waited (in a `Timer.run` loop) as long as any animation was registered and hung widget tests.
 - Budget: at most `budget` = `maxPages ?? 2 * radius + 1` pages are held; the farthest from the current
-  page go first. `preparedCount`, `estimatedBytes` (see Memory below).
+  page go first. A visible range (`focusRange`) larger than the budget is cut to the budget around the
+  current page. `preparedCount`, `estimatedBytes` (see Memory below).
 - `style = ...` rebuilds every cached page, but `peek(i)` keeps returning the old page until its new
-  version is ready (`isStale(i)`), so a theme switch does not flicker.
+  version is ready (`isStale(i)`), so a theme switch does not flicker. When only the colors or
+  `showPageBorder` change, each page keeps its layout and only its paragraphs are built again.
 - `peek(i)`, `get(i)` (a future), `errors`, notifies listeners.
 - `DafPreparedPage.heldParagraphCount`, `estimatedBytes`, `kDafBytesPerParagraph`.
 
@@ -349,6 +354,9 @@ fonts; `DafFonts.copyWith`, `withMetrics`, `withProbedMetrics`, `rashiSizeAdjust
 **Selection** (`DafSelectionController`)
 - `begin`, `extend`, `extendGlyph`, `clear`; `anchor`/`extent` as set, `start`/`end` (and `ordered`) in
   reading order; `ranges(page)`, `selectedText()`, `selectedSources()`, `indexOf(page)`.
+- `selectedText()` leaves out reference marks (`mk` runs) unless `includeMarks: true`; a selection of marks
+  only keeps them. `register(page, data)` with the same `DafPage` again does nothing, so a host may call it
+  in `build`.
 - `selectedTextNow()` / `selectedSourcesNow()`: the same answers synchronously, from the registered pages
   only (null when a page of the selection is not registered); the async ones load the missing pages and
   compute them the same way, a page selection included.
