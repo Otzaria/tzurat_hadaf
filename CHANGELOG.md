@@ -1,3 +1,32 @@
+## 0.12.0
+
+Performance, accessibility and copying, and the Mikraot Gedolot marker tokens in DAF-FORMAT. The layout is
+unchanged: pages draw pixel for pixel as in 0.11.0.
+
+- DAF-FORMAT names the marker tokens of the Mikraot Gedolot pages, so a strict importer accepts them: the class
+  `short-translation` and the run flags `chapter` and `commentary-verse`. They describe what the layout decided and
+  are drawn exactly as without them, as every earlier renderer already does, so a page that has them needs no newer
+  renderer. The format document's title now says it covers page versions 1 and 2.
+- **Behavior:** `selectedText()` and `selectedTextNow()` leave out reference marks (`mk` runs) glued to the words;
+  `includeMarks: true` gives the old text. A selection of marks only keeps them. `DafTextFragment.marks`,
+  `textWithoutMarks`.
+- **Behavior:** `DafPageCache.focusRange` no longer throws when the visible range exceeds the budget: it keeps the
+  budget's pages around the current one.
+- **Behavior:** `DafPageView(semanticsIncludeText: true)` exposes one child node per selection stream and per
+  diagram, with its rectangle, in the page data's order, instead of the whole page text as the node's value
+  (`DafPreparedPage.semanticsBlocks`; `semanticsText` stays).
+- The current page is prepared in slices of `urgentSliceMicros` (default 8 ms) instead of in one go, so a flip no
+  longer blocks a frame for the whole layout; the neighbours wait until it is ready.
+- A line drawn without word spacing or tracking reuses the paragraph the engine measured it with instead of shaping
+  the text again (`DafPreparedPage.prepare` and the cache; `DafLayout.decide` keeps none).
+- A style change of colors or `showPageBorder` only keeps each cached page's layout and rebuilds its paragraphs.
+- `DafSelectionController.register` with the same `DafPage` again does nothing; `DafElement.text` is computed once.
+- `DafSelectablePage` rebuilds only its selection layer and handles on a selection change, measures each range's
+  boxes once per prepared page and repaints only when they change.
+- `DafPage.fromJsonBytes` decodes UTF-8 and JSON in one fused decoder.
+- CI runs the text-measuring tests with public copies of the fonts, and also on Flutter 3.50.1; a coarse time
+  budget test for deciding and building the fixture pages.
+
 ## 0.11.0
 
 New optional keys of the page format, all described in DAF-FORMAT. Page payload versions and storage formats are
