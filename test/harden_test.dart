@@ -429,9 +429,32 @@ void main() {
     await tester.pumpWidget(testApp(DafPageView(page: p, semanticsLabel: 'daf', semanticsIncludeText: true)));
     final node = tester.getSemantics(find.byType(DafPageView));
     expect(node.label, 'daf');
-    expect(node.value, p.semanticsText);
-    expect(p.semanticsText.split('\n').length, p.paragraphCount);
     expect(node.textDirection, TextDirection.rtl);
+    expect(p.semanticsText.split('\n').length, p.paragraphCount);
+    // one node per stream, in the order the page data shows them, each over its lines
+    final kids = <SemanticsNode>[];
+    node.visitChildren((c) {
+      kids.add(c);
+      return true;
+    });
+    final blocks = p.semanticsBlocks;
+    expect(blocks.length, greaterThan(2));
+    expect(kids.map((c) => c.label), blocks.map((b) => b.text));
+    expect(kids.every((c) => c.textDirection == TextDirection.rtl), isTrue);
+    final k = tester.getSize(find.byType(DafPageView)).width / p.layoutWidth;
+    expect(kids.first.rect.left, closeTo(blocks.first.rect.left * k, 1e-6));
+    final words = p.semanticsText.split(RegExp(r'\s+')).toList()..sort();
+    final spoken = blocks.expand((b) => b.text.split(RegExp(r'\s+'))).toList()..sort();
+    expect(spoken, words); // every line once
+    // the same page again keeps the nodes
+    final ids = kids.map((c) => c.id).toList();
+    await tester.pumpWidget(testApp(DafPageView(page: p, semanticsLabel: 'daf', semanticsIncludeText: true)));
+    final again = <int>[];
+    tester.getSemantics(find.byType(DafPageView)).visitChildren((c) {
+      again.add(c.id);
+      return true;
+    });
+    expect(again, ids);
     await tester.pumpWidget(const SizedBox());
     p.dispose();
     handle.dispose();

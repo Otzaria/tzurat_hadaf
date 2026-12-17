@@ -296,7 +296,50 @@ class RenderDafPage extends RenderBox {
     config.isSemanticBoundary = true;
     config.textDirection = TextDirection.rtl;
     if (label != null) config.label = label;
-    if (_semanticsIncludeText) config.value = _page.semanticsText;
+    if (_semanticsIncludeText) config.explicitChildNodes = true;
+  }
+
+  /// One node per block of [DafPreparedPage.semanticsBlocks], kept while the page and the size stay.
+  List<SemanticsNode>? _textNodes;
+  DafPreparedPage? _textNodesPage;
+  Size? _textNodesSize;
+
+  @override
+  void assembleSemanticsNode(SemanticsNode node, SemanticsConfiguration config, Iterable<SemanticsNode> children) {
+    if (!_semanticsIncludeText) return super.assembleSemanticsNode(node, config, children);
+    var nodes = _textNodes;
+    if (nodes == null || !identical(_textNodesPage, _page) || _textNodesSize != size) {
+      final k = size.width / _page.layoutWidth;
+      final blocks = _page.semanticsBlocks;
+      final old = nodes ?? const <SemanticsNode>[];
+      nodes = [
+        for (var i = 0; i < blocks.length; i++)
+          (i < old.length ? old[i] : SemanticsNode())
+            ..rect = Rect.fromLTRB(
+              blocks[i].rect.left * k,
+              blocks[i].rect.top * k,
+              blocks[i].rect.right * k,
+              blocks[i].rect.bottom * k,
+            )
+            ..updateWith(
+              config: SemanticsConfiguration()
+                ..label = blocks[i].text
+                ..textDirection = TextDirection.rtl
+                ..sortKey = OrdinalSortKey(i.toDouble()),
+            ),
+      ];
+      _textNodes = nodes;
+      _textNodesPage = _page;
+      _textNodesSize = size;
+    }
+    node.updateWith(config: config, childrenInInversePaintOrder: [...nodes, ...children]);
+  }
+
+  @override
+  void clearSemantics() {
+    super.clearSemantics();
+    _textNodes = null;
+    _textNodesPage = null;
   }
 
   DafViewport? _viewport;
@@ -371,6 +414,13 @@ class RenderDafPage extends RenderBox {
 
   @override
   bool get sizedByParent => true;
+
+  @override
+  void performResize() {
+    final before = hasSize ? size : null;
+    super.performResize();
+    if (_semanticsIncludeText && before != size) markNeedsSemanticsUpdate();
+  }
 
   Size get _pageSize => Size(size.width, size.width * _page.size.height / _page.size.width);
 

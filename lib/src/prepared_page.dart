@@ -554,6 +554,44 @@ class DafPreparedPage {
     ].join('\n');
   }
 
+  List<({String text, Rect rect})>? _semanticsBlocks;
+
+  /// Screen-reader text per selection stream (and per element outside one), in page data order: the
+  /// lines in stream order and the union of their boxes (page coordinates). Empty once disposed.
+  List<({String text, Rect rect})> get semanticsBlocks {
+    if (_disposed) return const [];
+    final kept = _semanticsBlocks;
+    if (kept != null) return kept;
+    final drawn = {for (final d in _drawn) d.item.index: d.bounds};
+    final blocks = <Object, List<(int, int)>>{}; // stream (or element) -> (order, element)
+    for (var i = 0; i < page.elements.length; i++) {
+      final el = page.elements[i];
+      if (el.text.isEmpty || (!drawn.containsKey(i) && el.diagram == null)) continue;
+      final stream = DafTextIndex.streamFor(page, el);
+      (blocks[stream ?? i] ??= []).add((el.streamOrder ?? (el.isHeader ? -1 : i), i));
+    }
+    Rect rectOf(int i) {
+      final el = page.elements[i];
+      return drawn[i] ??
+          Rect.fromLTWH(
+            (el.left ?? 0) * size.width / 100,
+            (el.top ?? 0) * size.height / 100,
+            (el.width ?? 0) * size.width / 100,
+            (el.height ?? 0) * size.height / 100,
+          );
+    }
+
+    final out = <({String text, Rect rect})>[];
+    for (final lines in blocks.values) {
+      lines.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+      out.add((
+        text: [for (final (_, i) in lines) page.elements[i].text].join(' '),
+        rect: lines.map((l) => rectOf(l.$2)).reduce((a, b) => a.expandToInclude(b)),
+      ));
+    }
+    return _semanticsBlocks = List.unmodifiable(out);
+  }
+
   /// Indices of the drawn elements, in page order.
   Iterable<int> get drawnElements => _drawn.map((d) => d.item.index);
 
@@ -848,6 +886,7 @@ class DafPreparedPage {
     _disposed = true;
     _paragraphs = 0;
     _decorationRects.clear();
+    _semanticsBlocks = null;
     releaseLayoutExport();
     layout.releaseMeasured();
     for (final ch in _chunks) {
