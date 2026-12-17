@@ -12,29 +12,6 @@ import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
 import 'helpers.dart';
 
-/// Paints [paint] into a [w]x[h] image and returns its RGBA bytes.
-Future<Uint8List> pixels(WidgetTester tester, int w, int h, void Function(Canvas) paint) async {
-  final rec = ui.PictureRecorder();
-  paint(Canvas(rec));
-  final pic = rec.endRecording();
-  final bytes = await tester.runAsync(() async {
-    final img = await pic.toImage(w, h);
-    final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-    img.dispose();
-    return bd!.buffer.asUint8List();
-  });
-  pic.dispose();
-  return bytes!;
-}
-
-int diffCount(Uint8List a, Uint8List b) {
-  var n = 0;
-  for (var i = 0; i < a.length; i += 4) {
-    if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2] || a[i + 3] != b[i + 3]) n++;
-  }
-  return n;
-}
-
 void main() {
   final skip = !fontsAvailable;
 

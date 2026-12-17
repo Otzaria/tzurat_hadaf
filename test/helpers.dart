@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart' as sq;
 import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 import 'package:zstandard_native/zstandard_native.dart';
@@ -292,4 +294,30 @@ class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => RotationTransition(turns: _c, child: const SizedBox.square(dimension: 20));
+}
+
+// ---------------------------------------------------------------------------------
+// pixels
+
+/// Paints [paint] into a [w]x[h] image and returns its RGBA bytes.
+Future<Uint8List> pixels(WidgetTester tester, int w, int h, void Function(Canvas) paint) async {
+  final rec = ui.PictureRecorder();
+  paint(Canvas(rec));
+  final pic = rec.endRecording();
+  final bytes = await tester.runAsync(() async {
+    final img = await pic.toImage(w, h);
+    final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+    img.dispose();
+    return bd!.buffer.asUint8List();
+  });
+  pic.dispose();
+  return bytes!;
+}
+
+int diffCount(Uint8List a, Uint8List b) {
+  var n = 0;
+  for (var i = 0; i < a.length; i += 4) {
+    if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2] || a[i + 3] != b[i + 3]) n++;
+  }
+  return n;
 }

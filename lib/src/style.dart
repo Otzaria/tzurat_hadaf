@@ -352,3 +352,7 @@ class DafStyle {
     showPageBorder,
   );
 }
+
+/// Whether pages drawn in [a] and [b] are laid out alike: the two differ at most in their colors and
+/// [DafStyle.showPageBorder].
+bool dafSameLayout(DafStyle a, DafStyle b) => a.fonts == b.fonts && mapEquals(a.faces, b.faces);

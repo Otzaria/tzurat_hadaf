@@ -190,7 +190,9 @@ class DafPreparedPage {
     DafStyle style = const DafStyle(),
     double layoutWidth = kDafLayoutWidth,
   }) {
-    return DafPreparedPage.fromLayout(DafLayout.decide(page, style: style, layoutWidth: layoutWidth));
+    final job = LayoutJob(page, style, layoutWidth);
+    job.decideSome(null);
+    return DafPreparedPage.fromLayout(job.layout);
   }
 
   factory DafPreparedPage.fromLayout(DafLayout layout) {
@@ -255,14 +257,11 @@ class DafPreparedPage {
   _Row _buildRow(Item it, ItemRow row) {
     final color = style.ink;
     final w = row.contentW + 2;
-    final para = buildLineParagraph(
-      row.pieces,
-      row.wordSpacing,
-      width: w,
-      track: it.track,
-      gaps: row.gaps,
-      color: color,
-    );
+    // the engine's measuring paragraph is this one, shaped already: only its width changes
+    final measured = row.wordSpacing == 0 && it.track == 0 ? row.takeMeasured(color) : null;
+    final para = measured != null
+        ? (measured..layout(ui.ParagraphConstraints(width: w)))
+        : buildLineParagraph(row.pieces, row.wordSpacing, width: w, track: it.track, gaps: row.gaps, color: color);
     final dx = it.rightOffset(row.contentW) - w;
     final dy = row.baseline - para.alphabeticBaseline;
 
@@ -850,6 +849,7 @@ class DafPreparedPage {
     _paragraphs = 0;
     _decorationRects.clear();
     releaseLayoutExport();
+    layout.releaseMeasured();
     for (final ch in _chunks) {
       ch.picture.dispose();
     }
@@ -877,7 +877,8 @@ const int kDafBytesPerExportBox = 128;
 
 /// Decides a page's layout in short slices (package-internal; used by the cache).
 class LayoutJob {
-  LayoutJob(this.page, this.style, double layoutWidth) : _e = Engine.forStyle(page, layoutWidth, style);
+  LayoutJob(this.page, this.style, double layoutWidth)
+    : _e = Engine.forStyle(page, layoutWidth, style, keepMeasured: true);
   final DafPage page;
   final DafStyle style;
   final Engine _e;
@@ -885,11 +886,17 @@ class LayoutJob {
   /// Works until [budgetMicros] is spent (null: to the end); true when done.
   bool decideSome(int? budgetMicros) => _e.layoutSome(budgetMicros);
 
+  /// Frees the measuring paragraphs of a job whose layout is not prepared.
+  void dispose() => _e.releaseMeasured();
+
   DafLayout get layout => DafLayout._(page, style, _e.result);
 }
 
 class PrepareJob {
   PrepareJob(DafLayout layout) : page = DafPreparedPage._(layout.page, layout.style, layout._l);
+
+  /// [old]'s page and layout drawn in [style], which lays it out the same ([dafSameLayout]).
+  PrepareJob.restyle(DafPreparedPage old, DafStyle style) : page = DafPreparedPage._(old.page, style, old.layout);
 
   final DafPreparedPage page;
   int _next = 0;

@@ -40,11 +40,23 @@ void main() {
     await tester.pump();
   });
 
-  test('an excessive visible range is rejected before replacing the window', () {
+  testWidgets('an excessive visible range is cut to the budget around the current page', (tester) async {
     final cache = DafPageCache(length: 100, loader: (index) async => page(index), maxPages: 3, recordDrawing: false);
     addTearDown(cache.dispose);
-    expect(() => cache.focusRange(10, 13), throwsArgumentError);
-    expect(cache.current, 0);
-    expect(cache.preparedCount, 0);
+    await tester.runAsync(() async {
+      cache.focusRange(10, 14, current: 13);
+      await Future.wait([for (var i = 12; i <= 14; i++) cache.get(i)]);
+    });
+    expect(cache.current, 13);
+    expect([for (var i = 9; i <= 15; i++) cache.peek(i) != null], [false, false, false, true, true, true, false]);
+    expect(cache.preparedCount, 3);
+    // without a current page, the window starts at the first visible page
+    await tester.runAsync(() async {
+      cache.focusRange(40, 60);
+      await Future.wait([for (var i = 40; i <= 42; i++) cache.get(i)]);
+    });
+    expect(cache.current, 40);
+    await tester.pump();
+    expect(cache.preparedCount, 3);
   });
 }

@@ -225,13 +225,38 @@ enum Place { right, center, left }
 
 /// One row of an [Item]: its paragraph's content. A heading may have several, any other element has one.
 class ItemRow {
-  const ItemRow(this.pieces, this.contentW, this.baseline, {this.wordSpacing = 0, this.gaps});
+  ItemRow(this.pieces, this.contentW, this.baseline, {this.wordSpacing = 0, this.gaps});
   final List<Piece> pieces;
   final double contentW, baseline;
   final double wordSpacing; // extra px per space
 
   /// The only spaces that take [wordSpacing] (offsets in the element's text), or null for all of them.
   final Set<int>? gaps;
+
+  /// The paragraph the engine measured the row with, in [_measuredInk], when drawing it would build the same
+  /// one (no word spacing, no tracking); the first [takeMeasured] owns it.
+  ui.Paragraph? _measured;
+  Color? _measuredInk;
+
+  /// Whether the row holds a measured paragraph not taken yet.
+  bool get hasMeasured => _measured != null;
+
+  /// The measured paragraph if it was shaped in [ink], else null (and disposed). Taken once.
+  ui.Paragraph? takeMeasured(Color ink) {
+    final p = _measured;
+    _measured = null;
+    if (p != null && _measuredInk != ink) {
+      p.dispose();
+      return null;
+    }
+    return p;
+  }
+
+  /// Disposes the measured paragraph if nobody took it.
+  void releaseMeasured() {
+    _measured?.dispose();
+    _measured = null;
+  }
 }
 
 class Item {
@@ -300,6 +325,15 @@ class PageLayout {
   final List<DafSqueezedLine> squeezed;
   final List<DafOverflowLine> overflow;
   double get height => width * page.aspect;
+
+  /// Disposes the measured paragraphs no prepared page took ([ItemRow.takeMeasured]).
+  void releaseMeasured() {
+    for (final it in items) {
+      for (final r in it.rows) {
+        r.releaseMeasured();
+      }
+    }
+  }
 }
 
 /// Builds a single-line ui.Paragraph for [pieces]. Marks become placeholders. [track] is the letter
@@ -420,15 +454,34 @@ ui.Paragraph markParagraph(Piece p, {Color color = const Color(0xFF111111)}) {
 final _spaceEm = <String, double>{};
 
 class Engine {
-  Engine(this.page, this.width, this.fonts, {this.elementFonts})
-    : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch),
-      maxTrack = page.track.clamp(0.0, kDafMaxTrack),
-      rashiScale = page.rashiEm.clamp(kDafMinRashiEm, 1.0);
+  Engine(
+    this.page,
+    this.width,
+    this.fonts, {
+    this.elementFonts,
+    this.ink = const Color(0xFF111111),
+    this.keepMeasured = false,
+  }) : maxStretch = page.stretch.clamp(1.0, kDafMaxLetterStretch),
+       maxTrack = page.track.clamp(0.0, kDafMaxTrack),
+       rashiScale = page.rashiEm.clamp(kDafMinRashiEm, 1.0);
 
   /// The engine for [page] drawn with [style]: the page's fonts, and each element's own `fonts`.
-  factory Engine.forStyle(DafPage page, double width, DafStyle style) =>
-      Engine(page, width, style.fontsFor(page), elementFonts: (el) => style.fontsFor(page, el));
+  factory Engine.forStyle(DafPage page, double width, DafStyle style, {bool keepMeasured = false}) => Engine(
+    page,
+    width,
+    style.fontsFor(page),
+    elementFonts: (el) => style.fontsFor(page, el),
+    ink: style.ink,
+    keepMeasured: keepMeasured,
+  );
   final DafPage page;
+
+  /// The color the measuring paragraphs are built in: a kept one ([keepMeasured]) is drawn as is.
+  final Color ink;
+
+  /// Keep each line's measuring paragraph on its row when drawing it would build the same one, so the
+  /// prepared page lays it out again instead of shaping the text twice.
+  final bool keepMeasured;
 
   /// The page's `rashiEm`, between [kDafMinRashiEm] and 1.
   final double rashiScale;
@@ -610,10 +663,49 @@ class Engine {
   }
 
   double natural(List<Piece> ps) {
-    final para = buildLineParagraph(ps, 0, width: double.infinity);
+    final para = buildLineParagraph(ps, 0, width: double.infinity, color: ink);
     final w = para.maxIntrinsicWidth;
-    para.dispose();
+    if (keepMeasured) {
+      _measuring[ps]?.dispose();
+      _measuring[ps] = para;
+    } else {
+      para.dispose();
+    }
     return w;
+  }
+
+  /// The paragraphs [natural] built for the element being laid out, by the identity of their pieces.
+  final _measuring = Map<List<Piece>, ui.Paragraph>.identity();
+
+  /// Hands the measuring paragraphs of [_element] to the rows of its item that draw the same paragraph, and
+  /// disposes the rest.
+  void _keepMeasured(Item? it) {
+    if (it != null && it.track == 0) {
+      for (final row in it.rows) {
+        if (row.wordSpacing != 0 || row._measured != null) continue;
+        final p = _measuring.remove(row.pieces);
+        if (p == null) continue;
+        row._measured = p;
+        row._measuredInk = ink;
+      }
+    }
+    for (final p in _measuring.values) {
+      p.dispose();
+    }
+    _measuring.clear();
+  }
+
+  /// Disposes the measuring paragraphs of a layout that is dropped before a prepared page took them.
+  void releaseMeasured() {
+    for (final p in _measuring.values) {
+      p.dispose();
+    }
+    _measuring.clear();
+    for (final it in _items) {
+      for (final r in it.rows) {
+        r.releaseMeasured();
+      }
+    }
   }
 
   static int countSpaces(List<Piece> ps) {
@@ -672,7 +764,9 @@ class Engine {
       _med = med;
     }
     while (_next < page.elements.length) {
+      final before = _items.length;
       _element(_next++);
+      if (_measuring.isNotEmpty) _keepMeasured(_items.length > before ? _items.last : null);
       if (budgetMicros != null && sw.elapsedMicroseconds >= budgetMicros) break;
     }
     _us += sw.elapsedMicroseconds;

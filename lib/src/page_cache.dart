@@ -30,6 +30,9 @@ class _Entry {
   final completer = Completer<DafPreparedPage>();
   DafPreparedPage? page;
   bool urgent = false;
+
+  /// Loaded: its layout or paragraphs are being worked on.
+  bool working = false;
 }
 
 /// Prepares the pages around the current one ahead of time and frees the rest.
@@ -57,6 +60,7 @@ class DafPageCache extends ChangeNotifier {
     this.radius = 1,
     this.maxPages,
     this.sliceMicros = 4000,
+    this.urgentSliceMicros = 8000,
     this.recordDrawing,
     DafTaskRunner? taskRunner,
   }) : assert(radius >= 0),
@@ -73,6 +77,7 @@ class DafPageCache extends ChangeNotifier {
     int radius = 1,
     int? maxPages,
     int sliceMicros = 4000,
+    int urgentSliceMicros = 8000,
     bool? recordDrawing,
     DafTaskRunner? taskRunner,
   }) => DafPageCache(
@@ -83,6 +88,7 @@ class DafPageCache extends ChangeNotifier {
     radius: radius,
     maxPages: maxPages,
     sliceMicros: sliceMicros,
+    urgentSliceMicros: urgentSliceMicros,
     recordDrawing: recordDrawing,
     taskRunner: taskRunner,
   );
@@ -103,6 +109,10 @@ class DafPageCache extends ChangeNotifier {
   /// The longest idle-time slice of preparation work, in microseconds (one element
   /// is never split, so a slice can run a little over).
   final int sliceMicros;
+
+  /// The longest slice of work on a page asked for with [get] or [focus]: such slices run first, back
+  /// to back, and a frame can run between two of them.
+  final int urgentSliceMicros;
 
   /// Whether prepared pages also get their drawing recorded in idle time
   /// ([DafPreparedPage.prepareDrawing]); null: only under Impeller, where recording
@@ -142,8 +152,8 @@ class DafPageCache extends ChangeNotifier {
 
   DafStyle get style => _style;
 
-  /// Changing the style (colors, fonts) rebuilds every cached page. Until a page's
-  /// new version is ready, [peek] keeps returning the old one.
+  /// Changing the style rebuilds every cached page; [peek] returns the old one until the new is ready.
+  /// A change of colors or [DafStyle.showPageBorder] only keeps the layout and rebuilds the paragraphs.
   set style(DafStyle s) {
     if (s == _style || _disposed) return;
     _style = s;
@@ -163,6 +173,7 @@ class DafPageCache extends ChangeNotifier {
     _entries.clear();
     _disposeLater(unfinished);
     _disposePagesLater(replaced);
+    _urgentMayBeDone();
     focusRange(_visibleFirst, _visibleLast, current: _focus);
     notifyListeners();
   }
@@ -183,15 +194,18 @@ class DafPageCache extends ChangeNotifier {
     focusRange(index, index, current: index);
   }
 
-  /// Keeps every visible page prepared before prefetching its neighbours.
-  /// The visible range must fit in [budget].
+  /// Keeps every visible page prepared before prefetching its neighbours. A visible range larger
+  /// than [budget] is cut to the [budget] pages around [current].
   void focusRange(int first, int last, {int? current}) {
     if (_disposed) return;
     if (length == 0) return;
     first = first.clamp(0, length - 1);
     last = last.clamp(first, length - 1);
     if (last - first + 1 > budget) {
-      throw ArgumentError('Visible pages exceed the page cache budget');
+      final at = (current ?? first).clamp(first, last);
+      final lo = (at - (budget - 1) ~/ 2).clamp(first, last - budget + 1);
+      first = lo;
+      last = lo + budget - 1;
     }
     _visibleFirst = first;
     _visibleLast = last;
@@ -204,6 +218,7 @@ class DafPageCache extends ChangeNotifier {
       return true;
     });
     _disposeLater(gone);
+    _urgentMayBeDone();
     final staleGone = <DafPreparedPage>[];
     _stale.removeWhere((i, p) {
       if (i >= lo && i <= hi) return false;
@@ -239,6 +254,7 @@ class DafPageCache extends ChangeNotifier {
       gone.add(_entries.remove(k)!);
     }
     _disposeLater(gone);
+    _urgentMayBeDone();
   }
 
   /// The prepared page at [index], preparing it now if needed (not in idle time).
@@ -252,7 +268,11 @@ class DafPageCache extends ChangeNotifier {
   _Entry _ensure(int index, {required bool urgent}) {
     final have = _entries[index];
     if (have != null) {
-      if (urgent && !have.urgent) have.urgent = true;
+      if (urgent && !have.urgent) {
+        have.urgent = true;
+        // it may be waiting behind the other urgent pages: it is one of them now
+        _urgentMayBeDone(force: true);
+      }
       return have;
     }
     errors.remove(index);
@@ -300,28 +320,71 @@ class DafPageCache extends ChangeNotifier {
     return out;
   }
 
-  /// Runs [work] (which does up to a budget of work and returns true when done) in
-  /// slices until it is done or the entry dies; returns false if it died. Slices run
-  /// back to back as event-loop tasks; each is short, so a frame waits at most one.
+  /// Runs [work] (true when done) in slices until done (true) or the entry dies (false). Urgent
+  /// entries' slices run first; the others wait until no urgent page is being prepared.
   Future<bool> _slices(int index, _Entry e, bool Function(int? budget) work) async {
     var first = true;
     while (true) {
-      final done = await _step(e, () => work(e.urgent ? null : sliceMicros), afterFrame: first);
+      final bool done;
+      if (e.urgent) {
+        // a frame may run between two slices, not inside one
+        if (!first) await Future<void>(() {});
+        if (!_alive(index, e)) return false;
+        done = work(urgentSliceMicros);
+      } else {
+        await _urgentDone(e);
+        if (!_alive(index, e)) return false;
+        done = await _step(e, () => work(e.urgent ? urgentSliceMicros : sliceMicros), afterFrame: first);
+      }
       first = false;
       if (!_alive(index, e)) return false;
       if (done) return true;
     }
   }
 
+  /// Whether an urgent page (asked for with [get]) is being prepared; one still loading does not count.
+  bool get _urgentBusy => _entries.values.any((e) => e.urgent && e.working && e.page == null && e.gen == _gen);
+  Completer<void>? _urgentIdle;
+
+  /// Completes when no urgent page is being prepared, or when [e] itself becomes urgent.
+  Future<void> _urgentDone(_Entry e) async {
+    while (!_disposed && !e.urgent && _urgentBusy) {
+      await (_urgentIdle ??= Completer<void>()).future;
+    }
+  }
+
+  /// Lets the waiting background work go on once the last urgent page is ready or gone ([force]: wakes
+  /// the waiters to look again, e.g. when one of them became urgent).
+  void _urgentMayBeDone({bool force = false}) {
+    final c = _urgentIdle;
+    if (c == null || (!force && !_disposed && _urgentBusy)) return;
+    _urgentIdle = null;
+    c.complete();
+  }
+
   Future<void> _run(int index, _Entry e) async {
     final style = _style;
+    // a page shown in the previous style keeps its layout when only the colors changed
+    final restyled = _stale[index];
     DafPreparedPage? built;
+    LayoutJob? lj;
     try {
-      final page = await loader(index);
-      if (!_alive(index, e)) return _drop(e);
-      final lj = LayoutJob(page, style, layoutWidth);
-      if (!await _slices(index, e, lj.decideSome)) return _drop(e);
-      final pj = PrepareJob(lj.layout);
+      final PrepareJob pj;
+      if (restyled != null && restyled.layoutWidth == layoutWidth && dafSameLayout(restyled.style, style)) {
+        e.working = true;
+        pj = PrepareJob.restyle(restyled, style);
+      } else {
+        final page = await loader(index);
+        if (!_alive(index, e)) return _drop(e);
+        e.working = true;
+        final job = lj = LayoutJob(page, style, layoutWidth);
+        if (!await _slices(index, e, job.decideSome)) {
+          job.dispose();
+          return _drop(e);
+        }
+        pj = PrepareJob(job.layout);
+      }
+      lj = null;
       final prepared = built = pj.page;
       if (!await _slices(index, e, pj.buildSome)) {
         prepared.dispose();
@@ -334,6 +397,7 @@ class DafPageCache extends ChangeNotifier {
       }
       e.page = prepared;
       e.completer.complete(prepared);
+      _urgentMayBeDone();
       final old = _stale.remove(index);
       if (old != null) _disposePagesLater([old]);
       notifyListeners();
@@ -342,6 +406,7 @@ class DafPageCache extends ChangeNotifier {
         await _slices(index, e, prepared.recordSome);
       }
     } catch (err, st) {
+      lj?.dispose();
       if (built != null && e.page == null) built.dispose();
       if (_alive(index, e)) {
         _entries.remove(index);
@@ -349,6 +414,7 @@ class DafPageCache extends ChangeNotifier {
         final shown = e.page;
         _disposePagesLater([?old, ?shown]);
         errors[index] = err;
+        _urgentMayBeDone();
         if (!_disposed) notifyListeners();
       }
       if (!e.completer.isCompleted) e.completer.completeError(err, st);
@@ -356,6 +422,7 @@ class DafPageCache extends ChangeNotifier {
   }
 
   void _drop(_Entry e) {
+    _urgentMayBeDone();
     if (!e.completer.isCompleted) {
       e.completer.completeError(StateError('page left the cache before it was ready'));
     }
@@ -391,6 +458,7 @@ class DafPageCache extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _urgentMayBeDone();
     for (final p in _stale.values) {
       p.dispose();
     }
