@@ -477,7 +477,7 @@ void main() {
       expect(m.withMetrics(), m);
       expect(d.copyWith(title: 'X').title, 'X');
       expect(d.copyWith(), d);
-    }, skip: skip);
+    }, skip: skip || !hasFont('RommVilna-Title.otf'));
 
     test('garbage is not a font', () {
       expect(() => DafFontMetrics.fromFontData(Uint8List.fromList(List.filled(64, 7))), throwsFormatException);
@@ -508,7 +508,7 @@ void main() {
         a.dispose();
         b.dispose();
       }
-    }, skip: skip);
+    }, skip: skip || !hasFont('RommVilna-Title.otf'));
 
     testWidgets('probe measures the registered families', (tester) async {
       await tester.runAsync(loadFonts);
@@ -521,7 +521,7 @@ void main() {
         'rashi ${probed.rashiBaseline}, title ${probed.titleBaseline}',
       );
       expect(probed.rashiBaseline, closeTo(d.rashiBaseline, 0.002));
-      expect(probed.titleBaseline, closeTo(d.titleBaseline, 0.002));
+      if (hasFont('RommVilna-Title.otf')) expect(probed.titleBaseline, closeTo(d.titleBaseline, 0.002));
     }, skip: skip);
   });
 }

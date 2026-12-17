@@ -17,9 +17,14 @@ concurrency:
 
 jobs:
   check:
-    name: Format, analyze, test
+    name: Format, analyze, test (Flutter ${{ matrix.flutter }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.47.7 pins the formatter and the publish check; 3.50.1 is the version Otzaria builds with.
+        flutter: [3.47.7, 3.50.1]
     steps:
       - uses: actions/checkout@v5
 
@@ -27,7 +32,7 @@ jobs:
         with:
           # Pin formatter, analyzer and test runner together.
           channel: stable
-          flutter-version: 3.47.7
+          flutter-version: ${{ matrix.flutter }}
           cache: true
 
       - name: No CRLF in tracked text files
@@ -44,15 +49,43 @@ jobs:
           (cd example && flutter pub get)
 
       - name: dart format
+        if: matrix.flutter == '3.47.7'
         run: dart format --output=none --set-exit-if-changed lib test example/lib
 
       - name: flutter analyze
         run: flutter analyze lib test example/lib
 
-      # The fonts are not in the repository (the host licenses and ships them), so the tests that
-      # measure text skip here; the parser, database, model and cache tests run.
+      # Fonts pinned by commit and hash. OT Vilna is licensed to Otzaria only: just this repository fetches
+      # it, and without it the tests that measure text skip. Romm Vilna Title has no copy here.
+      - name: Fetch the test fonts
+        env:
+          OFFICIAL: ${{ github.repository == 'Otzaria/tzurat_hadaf' }}
+        run: |
+          set -uo pipefail
+          mkdir -p fonts
+          fetch() { # file url sha256
+            if curl -fsSL --retry 3 -o "fonts/$1" "$2" && echo "$3  fonts/$1" | sha256sum -c --quiet; then
+              return 0
+            fi
+            rm -f "fonts/$1"
+            if [ "$OFFICIAL" = true ]; then echo "::error::could not fetch $1"; exit 1; fi
+            echo "::warning::could not fetch $1; the tests that need it skip"
+          }
+          app=https://raw.githubusercontent.com/Otzaria/otzaria/c44a06dbb460b0583ab328afc4cc7d26454f2622/fonts/tzurat_hadaf
+          if [ "$OFFICIAL" = true ]; then
+            fetch OTVilna-Regular.otf "$app/OTVilna-Regular.otf" 9a3dd0c2bcedee01c31248c56b45e08f8955f1a2fb776f2898184c46ea732769
+            fetch OTVilna-Bold.otf "$app/OTVilna-Bold.otf" 73a16155ca7ff122263ea253ee18917139bd2a8b646e53506fa0ad46ad6e2c33
+          fi
+          # Romm Vilna and Frank Ruhl Libre: OFL; Mekorot Rashi: GPL; Mekorot Vilna: OFL (palmoni5/mekorot)
+          fetch RommVilna-Regular.ttf "$app/RommVilna-Regular.ttf" 04916a69a19089996ba2905038cf66ce90d58c4033a2f03361ec39701daefa2e
+          fetch Mekorot-Rashi.ttf https://raw.githubusercontent.com/tspoerri/sefaria-era-fonts/8fdd55904c0a70a1bcd08a867ab05601554b7034/public/fonts/Mekorot-Rashi.ttf 0e53b3719fc517a51703715a6741a8c9092ad6eb89ed03acf56d4d8fd5e036d1
+          fetch Mekorot-Vilna.ttf https://raw.githubusercontent.com/palmoni5/mekorot/9a6e62ef3e66a152873955f54ce85a3bcfe4e0e6/archive/sourceforge/Vilna/Mekorot-Vilna.ttf 9d4f5a71eda34bd4da879d9e325a646a8eb085f2124c2c2de0a0b66da2f0e86c
+          fetch FrankRuhlLibre.ttf "https://raw.githubusercontent.com/google/fonts/d02656ab69a1e0e58a41973c6930ec2c306a34c2/ofl/frankruhllibre/FrankRuhlLibre%5Bwght%5D.ttf" f9bf26966681037aae894b031bd0dcf2c1bfdfa128dd0640cf276fe62a338a43
+          ls -l fonts
+
       - name: flutter test
         run: flutter test
 
       - name: Validate the pub.dev package
+        if: matrix.flutter == '3.47.7'
         run: flutter pub publish --dry-run

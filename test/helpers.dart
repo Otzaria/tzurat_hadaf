@@ -44,14 +44,20 @@ String get fontsDir => Platform.environment['TZURAT_FONTS'] ?? '$pkgDir/fonts';
 
 bool get fontsAvailable => File('$fontsDir/OTVilna-Regular.otf').existsSync();
 
+/// Whether [file] is in [fontsDir]. CI has no public copy of RommVilna-Title.otf: the title role then
+/// falls back to Romm Vilna, and the tests that read the file itself skip.
+bool hasFont(String file) => File('$fontsDir/$file').existsSync();
+
 bool _fontsLoaded = false;
 
 /// Registers the fonts under the default [DafFonts] family names.
 Future<void> loadFonts() async {
   if (_fontsLoaded) return;
   Future<void> fam(String name, List<String> files) async {
+    final have = files.where(hasFont).toList();
+    if (have.isEmpty) return;
     final l = FontLoader(name);
-    for (final f in files) {
+    for (final f in have) {
       l.addFont(Future.value(ByteData.sublistView(File('$fontsDir/$f').readAsBytesSync())));
     }
     await l.load();
