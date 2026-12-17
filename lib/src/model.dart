@@ -584,10 +584,12 @@ class DafPage {
   }
 
   /// Parses UTF-8 page JSON bytes. A pure function: safe to run in any isolate.
+  static final _jsonBytes = utf8.decoder.fuse(json.decoder);
+
   static DafPage fromJsonBytes(Uint8List bytes) {
     final Object? j;
     try {
-      j = jsonDecode(utf8.decode(bytes));
+      j = _jsonBytes.convert(bytes); // no intermediate String
     } on FormatException catch (e) {
       throw DafFormatException('page JSON: ${e.message}');
     }

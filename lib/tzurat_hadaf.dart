@@ -1,4 +1,5 @@
-/// Displays Vilna Talmud pages (tzurat hadaf) from the tzurat-hadaf page data formats v1 and v2.
+/// Displays fixed printed page layouts (tzurat hadaf: the Vilna Talmud, the Rambam, Mikraot Gedolot) from the
+/// tzurat-hadaf page data formats v1 and v2.
 library;
 
 export 'src/book_turn.dart' show DafBookTurn, DafBookTurnController;
