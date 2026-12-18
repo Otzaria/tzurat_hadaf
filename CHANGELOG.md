@@ -1,4 +1,6 @@
-## 0.12.0
+## 0.12.1
+
+The first published 0.12 release (0.12.0 was tagged, but its CI run failed before publishing).
 
 Performance, accessibility and copying, and the Mikraot Gedolot marker tokens in DAF-FORMAT. The layout is
 unchanged: pages draw pixel for pixel as in 0.11.0.

@@ -1,6 +1,6 @@
 name: tzurat_hadaf
 description: "Displays fixed printed page layouts (tzurat hadaf): the Vilna Talmud, the Rambam, Mikraot Gedolot. Model, SQLite reader, layout engine and page widgets."
-version: 0.12.0
+version: 0.12.1
 repository: https://github.com/Otzaria/tzurat_hadaf
 issue_tracker: https://github.com/Otzaria/tzurat_hadaf/issues
 documentation: https://github.com/Otzaria/tzurat_hadaf/blob/main/doc/DAF-FORMAT.md

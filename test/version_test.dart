@@ -22,7 +22,8 @@ void main() {
     expect(dafRendererSupports('0.11.0'), isTrue);
     expect(dafRendererSupports('0.11.1'), isTrue);
     expect(dafRendererSupports('0.12.0'), isTrue);
-    expect(dafRendererSupports('0.12.1'), isFalse);
+    expect(dafRendererSupports('0.12.1'), isTrue);
+    expect(dafRendererSupports('0.12.2'), isFalse);
     expect(dafRendererSupports('0.13.0'), isFalse);
     expect(dafRendererSupports('1.0.0'), isFalse);
     expect(dafRendererSupports('0.10'), isFalse);

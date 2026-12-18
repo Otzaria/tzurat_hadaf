@@ -5,7 +5,7 @@ import 'model.dart';
 /// A content generator records in an edition the oldest renderer that draws it as intended (for example
 /// because it uses an optional key added in that version). A host compares it with [dafRendererSupports]
 /// and refuses, or warns about, an edition this renderer would draw differently.
-const String kDafRendererVersion = '0.12.0';
+const String kDafRendererVersion = '0.12.1';
 
 /// The highest page payload version (`v`) this renderer reads ([kDafDiagramFormatVersion]).
 const int kDafMaxPageFormatVersion = kDafDiagramFormatVersion;

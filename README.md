@@ -390,7 +390,7 @@ a `MaterialApp` sets to the theme's text cursor color (its primary color unless
 `textSelectionTheme.cursorColor` is set). A nested `Theme` or `TextSelectionTheme` passes on its cursor color
 only when it sets one: a nested `Theme` that changes only `colorScheme.primary` does not recolor the handles.
 
-**Versions**: `kDafRendererVersion` (the package version, '0.12.0'), `kDafMaxPageFormatVersion` (the highest page
+**Versions**: `kDafRendererVersion` (the package version, '0.12.1'), `kDafMaxPageFormatVersion` (the highest page
 `v` it reads, 2) and `dafRendererSupports(minimum)`: an edition whose recipe needs a newer renderer
 (`dafRendererSupports(edition.minRenderer) == false`) can be refused before its pages are drawn differently.
 
