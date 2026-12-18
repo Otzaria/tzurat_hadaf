@@ -57,7 +57,9 @@ jobs:
 
       # Fonts pinned by commit and hash. OT Vilna is licensed to Otzaria only: just this repository fetches
       # it, and without it the tests that measure text skip. Romm Vilna Title has no copy here.
+      # The layout tests are pinned to the app's Flutter; on 3.47.7 the engine places marks differently.
       - name: Fetch the test fonts
+        if: matrix.flutter == '3.50.1'
         env:
           OFFICIAL: ${{ github.repository == 'Otzaria/tzurat_hadaf' }}
         run: |
