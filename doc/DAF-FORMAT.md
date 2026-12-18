@@ -1,4 +1,4 @@
-# The tzurat-hadaf page data format, version 1
+# The tzurat-hadaf page data format, versions 1 and 2
 
 This is the fixed format of the page database that the `tzurat_hadaf` package displays. It describes the
 data a reader gets.
@@ -219,8 +219,10 @@ An element is one positioned line, heading or header of the page. Elements are i
   program's font. A named font the display program does not have falls back the same way. The element is
   measured and drawn with the same fonts. Other elements keep the page's fonts.
 - Class tokens in the current data: `line`, `head`, `header`, `g`, `r`, `t`, `mg`, `sq`, `ragged`, `single`,
-  `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`, `diagram`, `rule`. A reader ignores tokens it
-  does not know.
+  `catch`, `center`, `fit`, `daf`, `mg-title`, `dropword`, `special`, `diagram`, `rule`, `short-translation`. A
+  reader ignores tokens it does not know.
+- **`short-translation`**: a line of a translation (such as Onkelos) set alone and centered because its verse is
+  short. It marks what the layout decided; a reader draws the element exactly as without it.
 
 ### Runs
 
@@ -246,6 +248,8 @@ An element is one positioned line, heading or header of the page. Elements are i
   | `square` | the square font at regular weight; it does not change the size (needs renderer 0.11.0) |
   | `title` | the title font at regular weight; it does not change the size (needs renderer 0.11.0) |
   | `hang` | together with `mk`, in a page header or an enlarged word: the mark takes no width, so the word stays in its place. A mark that follows it directly is drawn beside it. In a header, and in an enlarged word with `"jc":"flex-start"`, it stands higher than a usual mark, above the word: it is centered in the height of the element like the word, by its own size, and raised from there by 0.85 of its size (needs renderer 0.11.0) |
+  | `chapter` | the run is a chapter number; drawn exactly as without the flag (its other flags style it) |
+  | `commentary-verse` | the run is a verse number inside a commentary; drawn exactly as without the flag |
 
   When several flags set the font (`b`, `lead`, `cap`, `rashi`, `square`, `title`), the innermost of them decides.
   A reader keeps flags it does not know and draws the text as if they were absent, so a page that uses a flag
