@@ -314,6 +314,14 @@ Future<Uint8List> pixels(WidgetTester tester, int w, int h, void Function(Canvas
   return bytes!;
 }
 
+/// The most pixels of a page (of about 1.5 million) that may differ between lines the engine fills and lines
+/// with word spacing. They stand within [kFilledLineError] px of each other, and a glyph on the edge between two
+/// subpixel positions falls to either side.
+const kFilledLinePixels = 300;
+
+/// The most px between a character's edges in the two ([kFilledLinePixels]).
+const kFilledLineError = 0.01;
+
 int diffCount(Uint8List a, Uint8List b) {
   var n = 0;
   for (var i = 0; i < a.length; i += 4) {

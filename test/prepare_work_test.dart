@@ -8,12 +8,33 @@ import 'package:tzurat_hadaf/tzurat_hadaf.dart';
 
 import 'helpers.dart';
 
-/// Every cluster and word box of [x], with its text and spacing.
-List<String> _boxes(DafLayoutExport x) => [
+/// Every cluster and word box of [x], with its element.
+List<(int, DafExportBox)> _boxes(DafLayoutExport x) => [
   for (final l in x.lines)
     for (final r in l.runs)
-      for (final b in [...r.clusters, ...r.words]) '${l.element} ${b.text} ${b.start} ${b.rect} ${b.spacing}',
+      for (final b in [...r.clusters, ...r.words]) (l.element, b),
 ];
+
+/// [a] and [b] hold the same boxes in the same places, up to [kFilledLineError].
+void _expectSameBoxes(DafPreparedPage a, DafPreparedPage b, String reason) {
+  final x = _boxes(a.exportLayout()), y = _boxes(b.exportLayout());
+  expect(
+    [for (final (e, c) in x) (e, c.text, c.start)],
+    [for (final (e, c) in y) (e, c.text, c.start)],
+    reason: reason,
+  );
+  for (final (i, (e, c)) in x.indexed) {
+    final (_, d) = y[i];
+    final off = [
+      c.rect.left - d.rect.left,
+      c.rect.top - d.rect.top,
+      c.rect.right - d.rect.right,
+      c.rect.bottom - d.rect.bottom,
+      c.spacing - d.spacing,
+    ].map((v) => v.abs()).reduce((m, v) => v > m ? v : m);
+    expect(off, lessThan(kFilledLineError), reason: '$reason: element $e, "${c.text}" at ${c.start}');
+  }
+}
 
 void main() {
   final skip = !fontsAvailable;
@@ -36,8 +57,8 @@ void main() {
           final dst = Rect.fromLTWH(0, 0, 1000, 1000 * a.size.height / a.size.width);
           final pa = await pixels(tester, 1000, h, (c) => a.paintPage(c, dst));
           final pb = await pixels(tester, 1000, h, (c) => b.paintPage(c, dst));
-          expect(diffCount(pa, pb), 0, reason: stem);
-          expect(_boxes(a.exportLayout()), _boxes(b.exportLayout()), reason: stem);
+          expect(diffCount(pa, pb), lessThanOrEqualTo(kFilledLinePixels), reason: stem);
+          _expectSameBoxes(a, b, stem);
           a.dispose();
           b.dispose();
         }
@@ -169,7 +190,8 @@ void main() {
       final dst = Rect.fromLTWH(0, 0, 1000, 1000 * dark.size.height / dark.size.width);
       final pa = await pixels(tester, 1000, h, (c) => dark.paintPage(c, dst));
       final pb = await pixels(tester, 1000, h, (c) => fresh.paintPage(c, dst));
-      expect(diffCount(pa, pb), 0);
+      expect(diffCount(pa, pb), lessThanOrEqualTo(kFilledLinePixels));
+      _expectSameBoxes(dark, fresh, stems[2]);
       fresh.dispose();
       final other = (await tester.runAsync(() {
         cache.style = DafStyle(fonts: const DafFonts().copyWith(rashi: 'Other'));
