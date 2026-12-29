@@ -168,12 +168,13 @@ class Piece {
 
   /// Justification and tracking add letterSpacing on top of this, on runs of spaces or single letters
   /// ([_addSpans]). Plain justification uses wordSpacing where it gives the same result ([_addJustified]).
-  TextStyle style({Color color = const Color(0xFF111111)}) => TextStyle(
+  TextStyle style({Color color = const Color(0xFF111111), double? wordSpacing}) => TextStyle(
     fontFamily: family,
     fontFamilyFallback: fonts.fallback,
     fontSize: fontSize,
     fontWeight: weight,
     fontFeatures: fonts.features(role).isEmpty ? null : fonts.features(role),
+    wordSpacing: wordSpacing,
     color: color,
   );
 }
@@ -256,9 +257,12 @@ class ItemRow {
   final Map<int, double>? spaces;
 
   /// The paragraph the engine measured the row with, in [_measuredInk], when drawing it would build the same
-  /// one (no word spacing, no tracking); the first [takeMeasured] owns it.
+  /// one, or it fills the row itself ([measuredJustifies]); the first [takeMeasured] owns it.
   ui.Paragraph? _measured;
   Color? _measuredInk;
+
+  /// Whether the measured paragraph fills the row itself ([buildLineParagraph]).
+  bool measuredJustifies = false;
 
   /// Whether the row holds a measured paragraph not taken yet.
   bool get hasMeasured => _measured != null;
@@ -362,6 +366,10 @@ class PageLayout {
 /// Builds a single-line ui.Paragraph for [pieces]. Pieces drawn [Piece.apart], such as marks, become
 /// placeholders. [track] is the letter spacing in em ([Item.track]); with [gaps] only those spaces take
 /// [wordSpacing] ([ItemRow.gaps]); [spaces] are the px added to each space ([ItemRow.spaces]).
+///
+/// With [justifies] the engine fills the line itself: laid out at any width between the text's own and
+/// [_kTail] more, it widens the spaces up to that width without shaping again. It never fills a last line, so an
+/// empty box [_kTail] wide follows the text, always on a second line.
 ui.Paragraph buildLineParagraph(
   List<Piece> pieces,
   double wordSpacing, {
@@ -370,9 +378,14 @@ ui.Paragraph buildLineParagraph(
   Set<int>? gaps,
   Map<int, double>? spaces,
   Color color = const Color(0xFF111111),
+  bool justifies = false,
 }) {
   final b = ui.ParagraphBuilder(
-    ui.ParagraphStyle(textDirection: TextDirection.rtl, textAlign: TextAlign.right, maxLines: null),
+    ui.ParagraphStyle(
+      textDirection: TextDirection.rtl,
+      textAlign: justifies ? TextAlign.justify : TextAlign.right,
+      maxLines: null,
+    ),
   );
   final segs = track > 0 ? trackSegments(pieces) : null;
   for (var i = 0; i < pieces.length; i++) {
@@ -397,10 +410,48 @@ ui.Paragraph buildLineParagraph(
       baselineOffset: p.fontSize * 0.8,
     );
   }
+  if (justifies) {
+    b.addPlaceholder(_kTail, 1, PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, baselineOffset: 1);
+  }
   final para = b.build();
   para.layout(ui.ParagraphConstraints(width: width));
   return para;
 }
+
+/// The width of the box after the text of a line that justifies ([buildLineParagraph]).
+const _kTail = 1024.0;
+
+/// Whether the engine widens exactly the spaces of [ps] that word spacing does: single ones, inside the line.
+bool _justifiable(List<Piece> ps) {
+  var space = true; // the line's edge counts as a space
+  for (final p in ps) {
+    if (p.apart) {
+      if (!p.mark) return false;
+      space = false;
+      continue;
+    }
+    if (p.letter != 0) return false;
+    for (final c in p.text.codeUnits) {
+      final blank = c == 0x20;
+      if (blank && space || !blank && _isOtherSpace(c)) return false;
+      space = blank;
+    }
+  }
+  return !space;
+}
+
+/// White space the engine would widen or break a line at, other than U+0020.
+bool _isOtherSpace(int c) =>
+    c < 0x20 ||
+    c == 0x85 ||
+    c == 0xA0 ||
+    c == 0x1680 ||
+    c >= 0x2000 && c <= 0x200B ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202F ||
+    c == 0x205F ||
+    c == 0x3000;
 
 /// The characters of [p] with the px after each, before [Piece.scaleX]: its own [Piece.letterAfter], and the
 /// spacing of its line as [apartParagraph] takes it.
@@ -471,18 +522,19 @@ void _addJustified(ui.ParagraphBuilder b, Piece p, double room, Color color) {
   while (to > from && text.codeUnitAt(to - 1) == 0x20) {
     to--;
   }
-  void add(int start, int end, ui.TextStyle spacing) {
+  // the spaces at the ends: letterSpacing in place of the word spacing
+  ui.TextStyle? edge;
+  void addEdge(int start, int end) {
     if (start == end) return;
-    b.pushStyle(spacing);
+    b.pushStyle(edge ??= ui.TextStyle(letterSpacing: room, wordSpacing: 0));
     b.addText(text.substring(start, end));
     b.pop();
   }
 
-  final edge = ui.TextStyle(letterSpacing: room);
-  b.pushStyle(p.style(color: color).getTextStyle());
-  add(0, from, edge);
-  add(from, to, ui.TextStyle(wordSpacing: room));
-  add(to, text.length, edge);
+  b.pushStyle(p.style(color: color, wordSpacing: room).getTextStyle());
+  addEdge(0, from);
+  if (from < to) b.addText(text.substring(from, to));
+  addEdge(to, text.length);
   b.pop();
 }
 
@@ -859,9 +911,24 @@ class Engine {
     });
   }
 
-  double natural(List<Piece> ps, [Map<int, double>? spaces]) {
-    final para = buildLineParagraph(ps, 0, width: double.infinity, spaces: spaces, color: ink);
-    final w = para.maxIntrinsicWidth;
+  /// The width of [ps] without word spacing. With [fill] the kept paragraph can also fill the line, its spaces
+  /// narrowed by up to [narrow] px.
+  double natural(List<Piece> ps, [Map<int, double>? spaces, bool fill = false, double narrow = 0]) {
+    final justifies = fill && keepMeasured && spaces == null && _justifiable(ps);
+    if (!justifies) narrow = 0;
+    final para = buildLineParagraph(
+      ps,
+      -narrow,
+      width: double.infinity,
+      spaces: spaces,
+      color: ink,
+      justifies: justifies,
+    );
+    var w = para.maxIntrinsicWidth;
+    if (justifies) {
+      w += narrow * countSpaces(ps) - _kTail;
+      _justifying.add(para);
+    }
     if (keepMeasured) {
       _measuring[ps]?.dispose();
       _measuring[ps] = para;
@@ -874,14 +941,20 @@ class Engine {
   /// The paragraphs [natural] built for the element being laid out, by the identity of their pieces.
   final _measuring = Map<List<Piece>, ui.Paragraph>.identity();
 
+  /// Those of [_measuring] that fill their line ([buildLineParagraph]).
+  final _justifying = Set<ui.Paragraph>.identity();
+
   /// Hands the measuring paragraphs of [_element] to the rows of its item that draw the same paragraph, and
   /// disposes the rest.
   void _keepMeasured(Item? it) {
     if (it != null && it.track == 0) {
       for (final row in it.rows) {
-        if (row.wordSpacing != 0 || row._measured != null) continue;
+        if (row._measured != null) continue;
+        final justifies = _justifying.contains(_measuring[row.pieces]);
+        if (row.wordSpacing != 0 && (!justifies || row.gaps != null)) continue;
         final p = _measuring.remove(row.pieces);
         if (p == null) continue;
+        row.measuredJustifies = justifies;
         row._measured = p;
         row._measuredInk = ink;
       }
@@ -890,6 +963,7 @@ class Engine {
       p.dispose();
     }
     _measuring.clear();
+    _justifying.clear();
   }
 
   /// Disposes the measuring paragraphs of a layout that is dropped before a prepared page took them.
@@ -996,7 +1070,14 @@ class Engine {
       final right = pw - (el.right ?? 0) / 100 * pw;
       final spaces = countSpaces(ps);
       final listedSpaces = _listedSpaces(el, ps, cssFs);
-      final nat = natural(ps, listedSpaces);
+      final fills = !el.natural && target > 0 && spaces > 0 && !el.has('single') && !el.has('ragged');
+      final nat = natural(
+        ps,
+        listedSpaces,
+        fills,
+        // a little past the narrowest its spaces get, so the engine only ever widens them
+        fills ? 1.05 * (1 - _kMinSpace) * spaceEm(role, fonts) * cssFs : 0,
+      );
       final dropword = el.has('dropword');
       final baseline = dropword
           ? top + (h - cssFs) / 2 + fonts.baseline(role) * cssFs

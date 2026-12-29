@@ -1,6 +1,8 @@
 ## Unreleased
 
-- Justified lines are built about 30% faster: the engine's word spacing does the justification, instead of a span
+- A justified line is shaped once instead of twice: the engine widens the spaces of the paragraph it was measured
+  with. Preparing a page takes about a third less time.
+- Other lines with word spacing are built about 30% faster: the engine's word spacing does the justification, instead of a span
   per space. Glyph positions move by less than a thousandth of a px, which can change a few antialiased pixels.
 
 ## 0.13.0

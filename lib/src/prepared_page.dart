@@ -298,19 +298,30 @@ class DafPreparedPage {
     final color = style.ink;
     var w = row.contentW + 2;
     // the engine's measuring paragraph is this one, shaped already: only its width changes
-    final measured = row.wordSpacing == 0 && it.track == 0 ? row.takeMeasured(color) : null;
-    final para = measured != null
-        ? (measured..layout(ui.ParagraphConstraints(width: w)))
-        : buildLineParagraph(
-            row.pieces,
-            row.wordSpacing,
-            width: w,
-            track: it.track,
-            gaps: row.gaps,
-            spaces: row.spaces,
-            color: color,
-          );
-    w = keepOneLine(para, w);
+    var measured = it.track == 0 ? row.takeMeasured(color) : null;
+    final fills = measured != null && row.measuredJustifies;
+    if (measured != null) {
+      if (fills) w = row.contentW;
+      measured.layout(ui.ParagraphConstraints(width: w));
+      // the text on the first line and the box after it on the second, unless the width was too narrow for the text
+      if (fills && measured.numberOfLines != 2) {
+        measured.dispose();
+        measured = null;
+        w = row.contentW + 2;
+      }
+    }
+    final para =
+        measured ??
+        buildLineParagraph(
+          row.pieces,
+          row.wordSpacing,
+          width: w,
+          track: it.track,
+          gaps: row.gaps,
+          spaces: row.spaces,
+          color: color,
+        );
+    if (measured == null || !fills) w = keepOneLine(para, w);
     final dx = it.rightOffset(row.contentW) - w;
     final base = _baselines(para);
     final dy = row.baseline - base.boxes;
@@ -739,7 +750,8 @@ class DafPreparedPage {
     int closest(ui.Paragraph para, Offset at) =>
         para.getClosestGlyphInfoForOffset(at)?.graphemeClusterCodeUnitRange.start ?? 0;
     final at = row.toPara(p);
-    final po = closest(row.para, at);
+    // on the text's own line: a paragraph that fills it has a second one
+    final po = closest(row.para, Offset(at.dx, 0));
     final over = bestOn > 0;
     int inOwn(_Own own) => closest(own.para, own.fromRow(at));
     (_Seg, int)? found;
