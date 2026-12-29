@@ -1,3 +1,8 @@
+## Unreleased
+
+- Justified lines are built about 30% faster: the engine's word spacing does the justification, instead of a span
+  per space. Glyph positions move by less than a thousandth of a px, which can change a few antialiased pixels.
+
 ## 0.13.0
 
 New optional keys of the page format, all described in DAF-FORMAT. Page payload versions and storage formats are

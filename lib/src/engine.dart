@@ -167,7 +167,7 @@ class Piece {
   static final _single = RegExp(r'^[^\p{M}\p{Cc}\p{Cf}]$', unicode: true);
 
   /// Justification and tracking add letterSpacing on top of this, on runs of spaces or single letters
-  /// ([_addSpans]): Flutter's wordSpacing drops spaces next to a font change.
+  /// ([_addSpans]). Plain justification uses wordSpacing where it gives the same result ([_addJustified]).
   TextStyle style({Color color = const Color(0xFF111111)}) => TextStyle(
     fontFamily: family,
     fontFamilyFallback: fonts.fallback,
@@ -176,16 +176,6 @@ class Piece {
     fontFeatures: fonts.features(role).isEmpty ? null : fonts.features(role),
     color: color,
   );
-
-  /// The text split into runs of spaces and runs without spaces.
-  Iterable<(String, bool)> spaceRuns() sync* {
-    for (final x in _spaceRe.allMatches(text)) {
-      final t = x.group(0)!;
-      yield (t, t.codeUnitAt(0) == 0x20);
-    }
-  }
-
-  static final _spaceRe = RegExp(r' +|[^ ]+');
 }
 
 /// The pieces' text cut for tracking: per piece, segments `(text, tracked)`. A tracked segment is a Hebrew
@@ -465,8 +455,35 @@ void _addPiece(
   } else if (gaps != null) {
     _addSpans(b, p, [for (var k = 0; k < p.text.length; k++) (p.text[k], p.isGap(k, gaps) ? wordSpacing : 0)], color);
   } else {
-    _addSpans(b, p, [for (final (t, sp) in p.spaceRuns()) (t, sp ? wordSpacing : 0)], color);
+    _addJustified(b, p, wordSpacing, color);
   }
+}
+
+/// Adds [p] with [room] px after each space, as one stretch of text: several times cheaper to shape than a span
+/// per space. The spaces at its ends take letterSpacing, since Flutter's wordSpacing drops a space next to a font
+/// change.
+void _addJustified(ui.ParagraphBuilder b, Piece p, double room, Color color) {
+  final text = p.text;
+  var from = 0, to = text.length;
+  while (from < to && text.codeUnitAt(from) == 0x20) {
+    from++;
+  }
+  while (to > from && text.codeUnitAt(to - 1) == 0x20) {
+    to--;
+  }
+  void add(int start, int end, ui.TextStyle spacing) {
+    if (start == end) return;
+    b.pushStyle(spacing);
+    b.addText(text.substring(start, end));
+    b.pop();
+  }
+
+  final edge = ui.TextStyle(letterSpacing: room);
+  b.pushStyle(p.style(color: color).getTextStyle());
+  add(0, from, edge);
+  add(from, to, ui.TextStyle(wordSpacing: room));
+  add(to, text.length, edge);
+  b.pop();
 }
 
 /// Adds [p] with [letter] px after its tracked letters and [wordSpacing] px after each space.
