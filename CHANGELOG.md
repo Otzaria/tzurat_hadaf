@@ -1,4 +1,4 @@
-## Unreleased
+## 0.13.2
 
 - `DafBookTurnController.turn(interrupt: true)`: a request made while the page is moving lands it at once and gets a
   full turn of its own. The default is unchanged: the request is applied after the page lands, without an animation.
