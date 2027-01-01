@@ -219,7 +219,8 @@ class DafBookPageTurnPainter extends CustomPainter {
         continue;
       }
 
-      final paint = Paint();
+      // The strips are squeezed, and without filtering the letters break up while the page moves.
+      final paint = Paint()..filterQuality = FilterQuality.low;
       if (!strip.showsFront) {
         canvas.drawRect(clamped.dest, Paint()..color = pageBackColor);
         if (!hasTarget) {

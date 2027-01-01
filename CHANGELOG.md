@@ -1,3 +1,16 @@
+## Unreleased
+
+- `DafBookTurnController.turn(interrupt: true)`: a request made while the page is moving lands it at once and gets a
+  full turn of its own. The default is unchanged: the request is applied after the page lands, without an animation.
+- `DafBookTurnController.finish()` lands the page at once, `isAnimating` says that it is visibly moving, and
+  `turn(duration: ...)` sets the length of one turn. `DafBookTurn.curve` sets the easing (default `easeOutCubic`).
+- A request made while a turn is still being prepared makes one turn, to the latest target. The turn used to run to
+  its old target first. A failed target that was already replaced no longer drops the one that replaced it. When
+  requests keep coming faster than a turn can be prepared, the spreads that were reached are shown without a turn.
+- The letters no longer break up while the page moves: its strips are drawn with filtering.
+- A moving page lands when the reader is resized or `enabled` is turned off, in place of stretching the old snapshots.
+  A turn that is still being prepared then changes the spread without an animation.
+
 ## 0.13.1
 
 - `DafContinuousView`: when the page size changes, for example while a side pane opens, the reading position is kept in
